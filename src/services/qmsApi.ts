@@ -255,7 +255,6 @@ export const qmsApi = {
       body: JSON.stringify({ active }),
     }),
 
-    
   searchParts: (q = '') =>
     apiRequest<PartMaster[]>(`/master/parts?q=${encodeURIComponent(q)}`),
   createPart: (payload: {
