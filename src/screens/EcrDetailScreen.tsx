@@ -542,9 +542,48 @@ export function EcrDetailScreen({
                 </Text>
                 <Switch disabled={readOnly} value={custApprReq} onValueChange={setCustApprReq} />
               </View>
-              <Text className="text-xs text-slate-500">
-                Leaders: Eng Mgr ({r.leaderEngMgrName || 'Umesh B'}) • QA Mgr ({r.leaderQaMgrName || 'Senthilnathan C'})
-              </Text>
+              <View className="flex-row flex-wrap gap-2">
+                <View className={`flex-1 min-w-[180px] p-2.5 rounded-xl border ${r.leaderEngMgrSignedAt ? 'bg-sky-50 border-sky-200' : 'bg-slate-50 border-slate-200'}`}>
+                  <Text className="text-[11px] font-bold text-slate-800">
+                    Eng Mgr: {r.leaderEngMgrName || 'Umesh B'}
+                  </Text>
+                  <Text className={`text-[10px] font-semibold mt-0.5 ${r.leaderEngMgrSignedAt ? 'text-blue-700' : 'text-slate-500'}`}>
+                    {r.leaderEngMgrSignedAt ? `✓ Signed (${r.leaderEngMgrSignedAt.slice(0, 10)})` : 'Pending Approval'}
+                  </Text>
+                  {!readOnly && !r.leaderEngMgrSignedAt && (user?.role === 'ENGINEERING_MGR' || user?.role === 'ADMIN') && (
+                    <Pressable
+                      onPress={() =>
+                        qmsApi.signFeasibilityLeader(r.id, 'ENG_MGR')
+                          .then((next) => { setBundle(next); showToast('Eng Mgr signed Section 4', 'success'); })
+                          .catch((e: any) => showToast(e.message || 'Sign failed', 'error'))
+                      }
+                      className="mt-2 self-start bg-blue-600 px-3 py-1 rounded-lg"
+                    >
+                      <Text className="text-white text-[10px] font-bold">Sign as Eng Mgr</Text>
+                    </Pressable>
+                  )}
+                </View>
+                <View className={`flex-1 min-w-[180px] p-2.5 rounded-xl border ${r.leaderQaMgrSignedAt ? 'bg-sky-50 border-sky-200' : 'bg-slate-50 border-slate-200'}`}>
+                  <Text className="text-[11px] font-bold text-slate-800">
+                    QA Mgr: {r.leaderQaMgrName || 'Senthilnathan C'}
+                  </Text>
+                  <Text className={`text-[10px] font-semibold mt-0.5 ${r.leaderQaMgrSignedAt ? 'text-blue-700' : 'text-slate-500'}`}>
+                    {r.leaderQaMgrSignedAt ? `✓ Signed (${r.leaderQaMgrSignedAt.slice(0, 10)})` : 'Pending Approval'}
+                  </Text>
+                  {!readOnly && !r.leaderQaMgrSignedAt && (user?.role === 'HOD_QA' || user?.role === 'QUALITY' || user?.role === 'ADMIN') && (
+                    <Pressable
+                      onPress={() =>
+                        qmsApi.signFeasibilityLeader(r.id, 'QA_MGR')
+                          .then((next) => { setBundle(next); showToast('QA Mgr signed Section 4', 'success'); })
+                          .catch((e: any) => showToast(e.message || 'Sign failed', 'error'))
+                      }
+                      className="mt-2 self-start bg-blue-600 px-3 py-1 rounded-lg"
+                    >
+                      <Text className="text-white text-[10px] font-bold">Sign as QA Mgr</Text>
+                    </Pressable>
+                  )}
+                </View>
+              </View>
               <TextInput
                 editable={!readOnly}
                 value={feasibilityComments}

@@ -319,6 +319,10 @@ export const qmsApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  signFeasibilityLeader: (ecrId: number, leaderType: 'ENG_MGR' | 'QA_MGR') =>
+    apiRequest<EcrDetailBundle>(`/ecrs/${ecrId}/sign-leader?leaderType=${leaderType}`, {
+      method: 'POST',
+    }),
 
   updateChecklistItem: (
     ecrId: number,
