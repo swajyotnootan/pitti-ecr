@@ -23,7 +23,16 @@ import { UserRole } from '@/types/qms';
 import { MyProfileModal } from '@/components/profile/MyProfileModal';
 import { qmsApi } from '@/services/qmsApi';
 
-const QMS_LOGO = require('../../../assets/QsutraQMS.png');
+const QMS_LOGO = require('../../../assets/QsutraQMSAppLogo.png');
+
+// ─── Logo sizing config (change here to resize logo everywhere) ──────────
+const LOGO_CONFIG = {
+  expandedWidth: 210,      // logo width when sidebar is open (fits inside 256px sidebar with padding)
+  expandedMaxHeight: 28,   // cap height so it doesn't get too tall
+  aspectRatio: 0.34,       // height = width * aspectRatio (tune if your PNG is taller/wider)
+  collapsedWidth: 44,      // square fallback when sidebar is collapsed
+};
+// ─────────────────────────────────────────────────────────────────────────
 
 export type NavRoute =
   | 'dashboard'
@@ -68,16 +77,30 @@ const NAV_ITEMS: {
 
 const PLANTS = ['', 'KOTHUR', 'AURANGABAD', 'PUNE'];
 
-function QmsLogo({ size = 38 }: { size?: number }) {
+/**
+ * Horizontal logo that preserves aspect ratio.
+ * Uses LOGO_CONFIG for sizing; collapsed mode renders a small square.
+ */
+function QmsLogo({
+  width,
+  maxHeight,
+  collapsed = false,
+}: {
+  width?: number;
+  maxHeight?: number;
+  collapsed?: boolean;
+}) {
+  const w = width ?? (collapsed ? LOGO_CONFIG.collapsedWidth : LOGO_CONFIG.expandedWidth);
+  const h = collapsed
+    ? LOGO_CONFIG.collapsedWidth
+    : Math.min(w * LOGO_CONFIG.aspectRatio, maxHeight ?? LOGO_CONFIG.expandedMaxHeight);
+
   return (
-    <View
-      style={{ width: size, height: size }}
-      className="overflow-hidden border rounded-xl border-slate-700"
-    >
+    <View style={{ width: w, height: h }} className="items-center justify-center overflow-hidden">
       <Image
         source={QMS_LOGO}
-        style={{ width: size, height: size }}
-        resizeMode="cover"
+        style={{ width: '100%', height: '100%' }}
+        resizeMode="contain"
       />
     </View>
   );
@@ -134,18 +157,26 @@ export function AppShell({
   const renderSidebarContent = (onCloseDrawer?: () => void, isCollapsed = false) => (
     <View className="justify-between flex-1 px-3 py-5 bg-slate-950">
       <View>
-        <View className={`flex-row items-center ${isCollapsed ? 'justify-center' : 'justify-between px-1.5'} mb-7`}>
-          <View className="flex-row items-center gap-3">
-            <QmsLogo size={38} />
-            {!isCollapsed && (
-              <View>
-                <Text className="text-base font-bold tracking-tight text-white">PITTI QMS</Text>
-                <Text className="text-sky-300 text-[11px] font-medium">MSMFT:F:1602 • REV 01</Text>
-              </View>
-            )}
-          </View>
+        {/* Logo + Title + Subtitle stacked, centered */}
+        <View className="relative items-center justify-center px-2 pt-2 pb-3 mb-6">
+          <QmsLogo collapsed={isCollapsed} />
+
+          {!isCollapsed && (
+            <View className="items-center mt-2">
+              {/* <Text className="text-base font-semibold tracking-tight text-white">
+                PITTI QMS 
+              </Text> */}
+              <Text className="text-sky-300 text-[11px] font-medium mt-0.5">
+                MSMFT:F:1602 • REV 01
+              </Text>
+            </View>
+          )}
+
           {onCloseDrawer ? (
-            <Pressable onPress={onCloseDrawer} className="p-1.5 rounded-lg bg-slate-800">
+            <Pressable
+              onPress={onCloseDrawer}
+              className="absolute top-1 right-1 p-1.5 rounded-lg bg-slate-800"
+            >
               <X size={18} color="#CBD5E1" />
             </Pressable>
           ) : null}
