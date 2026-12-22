@@ -80,7 +80,9 @@ function QmsNavigator() {
         {route === 'ecrs' && (
           <EcrListScreen plantCode={selectedPlant} onOpenEcr={openEcr} />
         )}
-        {route === 'new-ecr' && <NewEcrWizardScreen onCreated={openEcr} />}
+        {route === 'new-ecr' && (
+          <NewEcrWizardScreen selectedPlant={selectedPlant} onCreated={openEcr} />
+        )}
         {route === 'ecr-detail' && (
           <EcrDetailScreen ecrId={selectedEcrId} onBack={() => setRoute('ecrs')} />
         )}

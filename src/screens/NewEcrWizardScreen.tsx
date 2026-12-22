@@ -1,13 +1,32 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { Modal, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import Animated, { FadeInRight } from 'react-native-reanimated';
-import { AlertTriangle, Check, Plus, Search } from 'lucide-react-native';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Building2,
+  Check,
+  ChevronDown,
+  Lock,
+  Pencil,
+  Plus,
+  Power,
+  Search,
+  ShieldCheck,
+  X,
+} from 'lucide-react-native';
 import { ChangeTypeMaster, Customer, PartMaster, Plant } from '@/types/qms';
-import { qmsApi } from '@/services/qmsApi';
+import { onPlantsChanged, qmsApi } from '@/services/qmsApi';
 import { useToast } from '@/context/ToastContext';
 import { useAuth } from '@/context/AuthContext';
+import { DatePickerField, getLocalTodayIso } from '@/components/ui/DatePickerField';
 
-export function NewEcrWizardScreen({ onCreated }: { onCreated: (ecrId: number) => void }) {
+interface NewEcrWizardScreenProps {
+  selectedPlant?: string;
+  onCreated: (ecrId: number) => void;
+}
+
+export function NewEcrWizardScreen({ selectedPlant = '', onCreated }: NewEcrWizardScreenProps) {
   const { user } = useAuth();
   const { showToast } = useToast();
 
@@ -19,8 +38,10 @@ export function NewEcrWizardScreen({ onCreated }: { onCreated: (ecrId: number) =
 
   const [changeSource, setChangeSource] = useState<'CUSTOMER' | 'INTERNAL'>('CUSTOMER');
   const [intakeChannel, setIntakeChannel] = useState('QUALITY_PORTAL');
-  const [plantCode, setPlantCode] = useState(user?.plantCode || 'KOTHUR');
+  const [plantCode, setPlantCode] = useState(selectedPlant || user?.plantCode || 'KOTHUR');
   const [plantId, setPlantId] = useState<number | undefined>(1);
+  const [plantDropdownOpen, setPlantDropdownOpen] = useState(false);
+
   const [customerId, setCustomerId] = useState<number | undefined>(1);
   const [customerName, setCustomerName] = useState('Andritz');
 
@@ -39,7 +60,7 @@ export function NewEcrWizardScreen({ onCreated }: { onCreated: (ecrId: number) =
   const [changeDescription, setChangeDescription] = useState('');
   const [changeReason, setChangeReason] = useState('');
 
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = getLocalTodayIso();
   const [issueDate, setIssueDate] = useState(todayStr);
   const [targetDate, setTargetDate] = useState(todayStr);
 
@@ -58,19 +79,68 @@ export function NewEcrWizardScreen({ onCreated }: { onCreated: (ecrId: number) =
   const [costOther, setCostOther] = useState('0');
   const [submitting, setSubmitting] = useState(false);
 
-  useEffect(() => {
+  const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
+  const [customerModalOpen, setCustomerModalOpen] = useState(false);
+  const [editingCustomerId, setEditingCustomerId] = useState<number | null>(null);
+  const [custCode, setCustCode] = useState('');
+  const [custName, setCustName] = useState('');
+  const [custEmail, setCustEmail] = useState('');
+  const [custPortal, setCustPortal] = useState('');
+  const [savingCustomer, setSavingCustomer] = useState(false);
+
+    useEffect(() => {
     Promise.all([
-      qmsApi.listPlants(),
-      qmsApi.searchCustomers(''),
-      qmsApi.searchParts(''),
-      qmsApi.listChangeTypes(),
+      qmsApi.listPlants().catch(() => []),
+      qmsApi.listAllCustomers().catch(() => qmsApi.searchCustomers('').catch(() => [])),
+      qmsApi.searchParts('').catch(() => []),
+      qmsApi.listChangeTypes().catch(() => []),
     ]).then(([p, c, pt, ct]) => {
       setPlants(p);
       setCustomers(c);
+      const firstActive = c.find((x) => x.active !== false);
+      if (firstActive) {
+        setCustomerId(firstActive.id);
+        setCustomerName(firstActive.name);
+      }
       setParts(pt);
       setChangeTypes(ct);
     });
+    return onPlantsChanged(() => {
+      qmsApi.listPlants().then(setPlants).catch(() => {});
+    });
   }, []);
+
+  // Sync form plant strictly with navbar plant selection when one is chosen
+  useEffect(() => {
+    setPlantDropdownOpen(false);
+    if (!plants.length) {
+      if (selectedPlant) setPlantCode(selectedPlant);
+      return;
+    }
+    if (selectedPlant) {
+      const matched = plants.find((p) => p.code === selectedPlant);
+      setPlantCode(selectedPlant);
+      setPlantId(matched?.id);
+    } else {
+      const existing = plants.find((p) => p.code === plantCode);
+      if (existing) {
+        setPlantId(existing.id);
+      } else {
+        const fallback = plants.find((p) => p.code === user?.plantCode) || plants[0];
+        if (fallback) {
+          setPlantCode(fallback.code);
+          setPlantId(fallback.id);
+        }
+      }
+    }
+  }, [selectedPlant, plants]);
+
+  const visiblePlants = selectedPlant
+    ? plants.filter((p) => p.code === selectedPlant)
+    : plants;
+
+  const activePlantObj = visiblePlants.find((p) => p.code === plantCode) || visiblePlants[0];
+  const activeCustomerObj = customers.find((c) => c.id === customerId);
 
   const handleSearchParts = async (q: string) => {
     setPartQuery(q);
@@ -106,8 +176,83 @@ export function NewEcrWizardScreen({ onCreated }: { onCreated: (ecrId: number) =
   const retrospective = !!targetDate && !!issueDate && targetDate < issueDate;
 
   const totalCost = costApplicable
-    ? [costRework, costScrap, costRaw, costTooling, costRecert, costOther].reduce((sum, val) => sum + (parseFloat(val) || 0), 0)
+    ? [costRework, costScrap, costRaw, costTooling, costRecert, costOther].reduce(
+        (sum, val) => sum + (parseFloat(val) || 0),
+        0
+      )
     : 0;
+
+  const openAddCustomerModal = () => {
+    setEditingCustomerId(null);
+    setCustCode('');
+    setCustName('');
+    setCustEmail('');
+    setCustPortal('');
+    setCustomerDropdownOpen(false);
+    setCustomerModalOpen(true);
+  };
+
+  const openEditCustomerModal = (c: Customer) => {
+    setEditingCustomerId(c.id);
+    setCustCode(c.code);
+    setCustName(c.name);
+    setCustEmail(c.contactEmail || '');
+    setCustPortal(c.portalName || '');
+    setCustomerDropdownOpen(false);
+    setCustomerModalOpen(true);
+  };
+
+  const handleSaveCustomer = async () => {
+    if (!custName.trim()) {
+      showToast('Customer Name is required', 'error');
+      return;
+    }
+    setSavingCustomer(true);
+    try {
+      if (editingCustomerId != null) {
+        const updated = await qmsApi.updateCustomer(editingCustomerId, {
+          name: custName.trim(),
+          contactEmail: custEmail.trim() || undefined,
+          portalName: custPortal.trim() || undefined,
+        });
+        setCustomers((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+        if (customerId === updated.id) setCustomerName(updated.name);
+        showToast(`Customer "${updated.name}" updated`, 'success');
+      } else {
+        const created = await qmsApi.createCustomer({
+          code: custCode.trim() || undefined,
+          name: custName.trim(),
+          contactEmail: custEmail.trim() || undefined,
+          portalName: custPortal.trim() || undefined,
+        });
+        setCustomers((prev) => [created, ...prev.filter((x) => x.id !== created.id)]);
+        setCustomerId(created.id);
+        setCustomerName(created.name);
+        showToast(`Customer "${created.name}" added`, 'success');
+      }
+      setCustomerModalOpen(false);
+    } catch (e: any) {
+      showToast(e?.message || 'Failed to save customer', 'error');
+    } finally {
+      setSavingCustomer(false);
+    }
+  };
+
+  const handleToggleCustomerActive = async (c: Customer) => {
+    const nextActive = !(c.active !== false);
+    try {
+      const updated = await qmsApi.setCustomerStatus(c.id, nextActive);
+      setCustomers((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+      if (!nextActive && customerId === updated.id) {
+        const fallback = customers.find((x) => x.id !== updated.id && x.active !== false);
+        setCustomerId(fallback?.id);
+        setCustomerName(fallback?.name || '');
+      }
+      showToast(`Customer "${c.name}" ${nextActive ? 'activated' : 'deactivated'}`, 'success');
+    } catch (e: any) {
+      showToast(e?.message || 'Failed to update customer status', 'error');
+    }
+  };
 
   const handleSubmit = async () => {
     if (!partName.trim() || !changeDescription.trim()) {
@@ -159,267 +304,964 @@ export function NewEcrWizardScreen({ onCreated }: { onCreated: (ecrId: number) =
   };
 
   return (
-    <ScrollView className="flex-1 bg-slate-50" contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 40 }}>
-      <View className="flex-row items-center justify-between">
-        <View>
-          <Text className="text-slate-900 font-extrabold text-xl">Raise Engineering Change Request</Text>
-          <Text className="text-slate-500 text-xs mt-0.5">Format MSMFT:F:1602 • Auto-Numbered YYYY-NNN</Text>
-        </View>
-        <View className="flex-row gap-1.5">
-          {[1, 2, 3].map((n) => (
-            <Pressable key={n} onPress={() => setStep(n as 1 | 2 | 3)} className={`w-8 h-8 rounded-full items-center justify-center ${step === n ? 'bg-red-600' : 'bg-slate-200'}`}>
-              <Text className={`text-xs font-bold ${step === n ? 'text-white' : 'text-slate-700'}`}>{n}</Text>
-            </Pressable>
-          ))}
-        </View>
-      </View>
-
-      {step === 1 && (
-        <Animated.View entering={FadeInRight.duration(220)} className="bg-white rounded-2xl border border-slate-200 p-5 gap-4">
-          <Text className="text-slate-900 font-bold text-base">1. Plant, Route & Master Part / Drawing Selection</Text>
-          <View className="flex-row flex-wrap gap-3">
-            <View className="flex-1 min-w-[200px]">
-              <Text className="text-xs font-semibold text-slate-600 mb-1.5">Change Source (Rule A3)</Text>
-              <View className="flex-row gap-2">
-                {(['CUSTOMER', 'INTERNAL'] as const).map((s) => (
-                  <Pressable key={s} onPress={() => setChangeSource(s)} className={`flex-1 py-2.5 rounded-xl border items-center ${changeSource === s ? 'bg-slate-900 border-slate-900' : 'bg-slate-50 border-slate-200'}`}>
-                    <Text className={`text-xs font-bold ${changeSource === s ? 'text-white' : 'text-slate-700'}`}>{s}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-            <View className="flex-1 min-w-[200px]">
-              <Text className="text-xs font-semibold text-slate-600 mb-1.5">Intake Route (Rule B1)</Text>
-              <View className="flex-row gap-1.5">
-                {['MARKETING', 'QUALITY_PORTAL', 'INTERNAL'].map((ch) => (
-                  <Pressable key={ch} onPress={() => setIntakeChannel(ch)} className={`flex-1 py-2.5 rounded-xl border items-center ${intakeChannel === ch ? 'bg-red-600 border-red-600' : 'bg-slate-50 border-slate-200'}`}>
-                    <Text className={`text-[11px] font-bold ${intakeChannel === ch ? 'text-white' : 'text-slate-700'}`}>{ch.replace('_', ' ')}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-          </View>
-
+    <ScrollView
+      className="flex-1 bg-slate-100/80"
+      contentContainerStyle={{ paddingHorizontal: 14, paddingTop: 14, paddingBottom: 48 }}
+    >
+      <View className="w-full gap-4">
+        {/* Executive Header */}
+        <View className="flex-row flex-wrap items-center justify-between gap-3 px-5 py-4 bg-white border shadow-sm rounded-2xl border-slate-200">
           <View>
-            <Text className="text-xs font-semibold text-slate-600 mb-1.5">Plant</Text>
-            <View className="flex-row flex-wrap gap-2">
-              {plants.map((p) => (
-                <Pressable key={p.id} onPress={() => { setPlantId(p.id); setPlantCode(p.code); }} className={`px-3.5 py-2 rounded-xl border ${plantCode === p.code ? 'bg-slate-900 border-slate-900' : 'bg-slate-50 border-slate-200'}`}>
-                  <Text className={`text-xs font-semibold ${plantCode === p.code ? 'text-white' : 'text-slate-700'}`}>{p.code}</Text>
-                </Pressable>
-              ))}
-            </View>
-          </View>
-
-          {changeSource === 'CUSTOMER' && (
-            <View>
-              <Text className="text-xs font-semibold text-slate-600 mb-1.5">Customer</Text>
-              <View className="flex-row flex-wrap gap-2">
-                {customers.map((c) => (
-                  <Pressable key={c.id} onPress={() => { setCustomerId(c.id); setCustomerName(c.name); }} className={`px-3.5 py-2 rounded-xl border ${customerName === c.name ? 'bg-slate-900 border-slate-900' : 'bg-slate-50 border-slate-200'}`}>
-                    <Text className={`text-xs font-semibold ${customerName === c.name ? 'text-white' : 'text-slate-700'}`}>{c.name}</Text>
-                  </Pressable>
-                ))}
+            <View className="flex-row items-center gap-2 mb-1">
+              <View className="px-2.5 py-0.5 rounded-full bg-blue-50 border border-blue-200">
+                <Text className="text-[10px] font-bold uppercase tracking-wider text-blue-700">
+                  MSMFT:F:1602 • Rev 01
+                </Text>
               </View>
-            </View>
-          )}
-
-          <View className="border-t border-slate-100 pt-3">
-            <Text className="text-xs font-semibold text-slate-700 mb-1.5">Search Master Parts (Part # or Drawing # — Rule H1/H2)</Text>
-            <View className="flex-row items-center gap-2 border border-slate-300 rounded-xl px-3 bg-slate-50 mb-2">
-              <Search size={15} color="#64748B" />
-              <TextInput value={partQuery} onChangeText={handleSearchParts} placeholder="Type 3337028, Exciter, PEL-..." className="flex-1 py-2 text-sm" />
-            </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <View className="flex-row gap-2 pb-1">
-                {parts.map((pt) => (
-                  <Pressable key={pt.id} onPress={() => selectPart(pt)} className={`p-2.5 rounded-xl border ${partId === pt.id ? 'bg-red-50 border-red-400' : 'bg-slate-50 border-slate-200'}`}>
-                    <Text className="text-xs font-bold text-slate-900">{pt.partName}</Text>
-                    <Text className="text-[11px] text-slate-500">Drg: {pt.drawingNumber} • {pt.currentRevision}{pt.developingPart ? ' • DEV PART' : ''}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            </ScrollView>
-          </View>
-
-          <View className="flex-row flex-wrap gap-3">
-            <View className="flex-1 min-w-[180px]">
-              <Text className="text-xs font-semibold text-slate-600 mb-1">Part Name *</Text>
-              <TextInput value={partName} onChangeText={setPartName} placeholder="e.g. Exciter Stator Frame" className="border border-slate-300 rounded-xl px-3 py-2.5 text-sm" />
-            </View>
-            <View className="flex-1 min-w-[150px]">
-              <Text className="text-xs font-semibold text-slate-600 mb-1">Drawing Number</Text>
-              <TextInput value={drawingNumber} onChangeText={setDrawingNumber} placeholder="e.g. 3337028" className="border border-slate-300 rounded-xl px-3 py-2.5 text-sm" />
-            </View>
-            <View className="flex-1 min-w-[150px]">
-              <Text className="text-xs font-semibold text-slate-600 mb-1">Part Number (Optional)</Text>
-              <TextInput value={partNumber} onChangeText={setPartNumber} placeholder="e.g. PEL-ESF-3337028" className="border border-slate-300 rounded-xl px-3 py-2.5 text-sm" />
-            </View>
-          </View>
-
-          <View className="flex-row items-center justify-between bg-amber-50 border border-amber-200 rounded-xl p-3">
-            <View className="flex-1 pr-3">
-              <Text className="text-xs font-bold text-amber-900">Is this a New Developing Part? (Rule A2)</Text>
-              <Text className="text-[11px] text-amber-800">ECR is not applicable for new developing parts regardless of revision status.</Text>
-            </View>
-            <Switch value={newDevelopingPart} onValueChange={setNewDevelopingPart} />
-          </View>
-
-          {newDevelopingPart && (
-            <View className="bg-red-50 border border-red-300 rounded-xl p-3 flex-row items-center gap-2">
-              <AlertTriangle size={18} color="#DC2626" />
-              <Text className="text-xs text-red-800 font-semibold flex-1">
-                Blocked by Rule A2: Use the Drawing Vault to upload the revised drawing and trigger an Engineering Alert Mail instead of raising an ECR.
+              <Text className="text-[11px] font-medium text-slate-400">
+                Auto-Numbered YYYY-NNN
               </Text>
             </View>
-          )}
-
-          <Pressable onPress={() => setStep(2)} className="self-end bg-slate-900 px-5 py-3 rounded-xl">
-            <Text className="text-white text-xs font-bold">Next: Change Details →</Text>
-          </Pressable>
-        </Animated.View>
-      )}
-
-      {step === 2 && (
-        <Animated.View entering={FadeInRight.duration(220)} className="bg-white rounded-2xl border border-slate-200 p-5 gap-4">
-          <Text className="text-slate-900 font-bold text-base">2. Change Types, Multi-Language Translation & Dates</Text>
-          <View>
-            <Text className="text-xs font-semibold text-slate-600 mb-2">Type of Change (Multi-select enabled — Rule C4)</Text>
-            <View className="flex-row flex-wrap gap-2">
-              {changeTypes.map((ct) => {
-                const selected = selectedTypeIds.includes(ct.id);
-                return (
-                  <Pressable key={ct.id} onPress={() => toggleChangeType(ct.id)} className={`flex-row items-center gap-1.5 px-3 py-2 rounded-xl border ${selected ? 'bg-red-600 border-red-600' : 'bg-slate-50 border-slate-200'}`}>
-                    {selected && <Check size={13} color="#FFFFFF" />}
-                    <Text className={`text-xs font-semibold ${selected ? 'text-white' : 'text-slate-700'}`}>{ct.name}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-            <View className="flex-row gap-2 mt-3">
-              <TextInput value={newCauseName} onChangeText={setNewCauseName} placeholder="Add new change cause (Rule C1)..." className="flex-1 border border-slate-300 rounded-xl px-3 py-2 text-xs" />
-              <Pressable onPress={handleAddCause} className="flex-row items-center gap-1 bg-slate-900 px-3.5 py-2 rounded-xl">
-                <Plus size={14} color="#FFFFFF" />
-                <Text className="text-white text-xs font-semibold">Add Cause</Text>
-              </Pressable>
-            </View>
+            <Text className="text-xl font-extrabold tracking-tight text-slate-900">
+              Raise Engineering Change Request
+            </Text>
           </View>
 
-          <View className="flex-row flex-wrap gap-3">
-            <View className="flex-1 min-w-[160px]">
-              <Text className="text-xs font-semibold text-slate-600 mb-1">Reference (Email / Portal Ref)</Text>
-              <TextInput value={referenceText} onChangeText={setReferenceText} placeholder="e.g. Fw_ Exciter Stator frame latest rev.msg" className="border border-slate-300 rounded-xl px-3 py-2.5 text-sm" />
-            </View>
-            <View className="flex-1 min-w-[140px]">
-              <Text className="text-xs font-semibold text-slate-600 mb-1">Source Language (Rule B2)</Text>
-              <TextInput value={originalLanguage} onChangeText={setOriginalLanguage} placeholder="English / German / Japanese" className="border border-slate-300 rounded-xl px-3 py-2.5 text-sm" />
-            </View>
-          </View>
-
-          {originalLanguage.toLowerCase() !== 'english' && (
-            <View>
-              <Text className="text-xs font-semibold text-slate-600 mb-1">Original Language Drawing Text</Text>
-              <TextInput value={originalDescription} onChangeText={setOriginalDescription} multiline placeholder="e.g. Kein Durchgangsloch..." className="border border-slate-300 rounded-xl px-3 py-2.5 text-sm min-h-[60px]" />
-            </View>
-          )}
-
-          <View>
-            <Text className="text-xs font-semibold text-slate-600 mb-1">Description of Change (Translated English) *</Text>
-            <TextInput value={changeDescription} onChangeText={setChangeDescription} multiline placeholder="Describe exact dimensional, tooling, process, or specification change..." className="border border-slate-300 rounded-xl px-3 py-2.5 text-sm min-h-[90px]" />
-          </View>
-
-          <View>
-            <Text className="text-xs font-semibold text-slate-600 mb-1">Reason for Change</Text>
-            <TextInput value={changeReason} onChangeText={setChangeReason} multiline placeholder="Why is this change required?" className="border border-slate-300 rounded-xl px-3 py-2.5 text-sm min-h-[60px]" />
-          </View>
-
-          <View className="flex-row flex-wrap gap-3">
-            <View className="flex-1 min-w-[150px]">
-              <Text className="text-xs font-semibold text-slate-600 mb-1">Issue Date (YYYY-MM-DD)</Text>
-              <TextInput value={issueDate} onChangeText={setIssueDate} className="border border-slate-300 rounded-xl px-3 py-2.5 text-sm" />
-            </View>
-            <View className="flex-1 min-w-[150px]">
-              <Text className="text-xs font-semibold text-slate-600 mb-1">Target Implementation Date</Text>
-              <TextInput value={targetDate} onChangeText={setTargetDate} className="border border-slate-300 rounded-xl px-3 py-2.5 text-sm" />
-            </View>
-          </View>
-
-          {retrospective && (
-            <View className="bg-amber-50 border border-amber-300 rounded-xl p-3 flex-row items-center gap-2">
-              <AlertTriangle size={16} color="#D97706" />
-              <Text className="text-xs text-amber-900 flex-1">Soft Notice (Rule I1): Target date precedes Issue Date. Allowed for retrospective documentation.</Text>
-            </View>
-          )}
-
-          <View className="flex-row justify-between">
-            <Pressable onPress={() => setStep(1)} className="px-4 py-3 rounded-xl bg-slate-100">
-              <Text className="text-slate-700 text-xs font-bold">← Back</Text>
-            </Pressable>
-            <Pressable onPress={() => setStep(3)} className="bg-slate-900 px-5 py-3 rounded-xl">
-              <Text className="text-white text-xs font-bold">Next: Effects & Cost →</Text>
-            </Pressable>
-          </View>
-        </Animated.View>
-      )}
-
-      {step === 3 && (
-        <Animated.View entering={FadeInRight.duration(220)} className="bg-white rounded-2xl border border-slate-200 p-5 gap-4">
-          <Text className="text-slate-900 font-bold text-base">3. Change Effects & Cost Effects (INR)</Text>
-          <View className="gap-2">
-            {[
-              { label: 'Product in Field', val: effectField, set: setEffectField },
-              { label: 'Product in Inventory', val: effectInv, set: setEffectInv },
-              { label: 'Fixture / Tools / Gauges', val: effectTools, set: setEffectTools },
-              { label: 'Documentation', val: effectDocs, set: setEffectDocs },
-            ].map((row) => (
-              <Pressable key={row.label} onPress={() => row.set(!row.val)} className="flex-row items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200">
-                <Text className="text-sm font-medium text-slate-800">{row.label}</Text>
-                <View className={`w-6 h-6 rounded-md items-center justify-center ${row.val ? 'bg-slate-900' : 'bg-white border border-slate-300'}`}>
-                  {row.val && <Check size={14} color="#FFFFFF" />}
-                </View>
+          <View className="flex-row items-center gap-1.5">
+            {([1, 2, 3] as const).map((n) => (
+              <Pressable
+                key={n}
+                onPress={() => setStep(n)}
+                className={`w-8 h-8 rounded-full items-center justify-center ${
+                  step === n
+                    ? 'bg-blue-600'
+                    : step > n
+                    ? 'bg-emerald-600'
+                    : 'bg-slate-200'
+                }`}
+              >
+                <Text className={`text-xs font-bold ${step >= n ? 'text-white' : 'text-slate-700'}`}>
+                  {n}
+                </Text>
               </Pressable>
             ))}
-            <TextInput value={effectOthers} onChangeText={setEffectOthers} placeholder="Other effects (or NONE)" className="border border-slate-300 rounded-xl px-3 py-2.5 text-sm" />
           </View>
+        </View>
 
-          <View className="flex-row items-center justify-between bg-slate-50 p-3 rounded-xl border border-slate-200">
-            <Text className="text-sm font-bold text-slate-800">Commercial / Cost Impact Applicable? (Rule D3)</Text>
-            <Switch value={costApplicable} onValueChange={setCostApplicable} />
-          </View>
-
-          {costApplicable && (
-            <View className="flex-row flex-wrap gap-2.5">
-              {[
-                { label: 'Prod. Rework', val: costRework, set: setCostRework },
-                { label: 'Prod. Scrap', val: costScrap, set: setCostScrap },
-                { label: 'Raw Matl. Scrap', val: costRaw, set: setCostRaw },
-                { label: 'Revised Tooling', val: costTooling, set: setCostTooling },
-                { label: 'Recertification', val: costRecert, set: setCostRecert },
-                { label: 'Other INR', val: costOther, set: setCostOther },
-              ].map((c) => (
-                <View key={c.label} className="w-[48%] min-w-[140px]">
-                  <Text className="text-[11px] font-semibold text-slate-600 mb-1">{c.label}</Text>
-                  <TextInput value={c.val} onChangeText={c.set} keyboardType="numeric" className="border border-slate-300 rounded-xl px-3 py-2 text-sm" />
-                </View>
-              ))}
+        {/* STEP 1 */}
+        {step === 1 && (
+          <Animated.View
+            entering={FadeInRight.duration(220)}
+            className="overflow-hidden bg-white border shadow-sm rounded-2xl border-slate-200"
+          >
+            <View className="flex-row items-center justify-between px-6 py-3.5 border-b bg-slate-50/90 border-slate-200">
+              <View>
+                <Text className="text-sm font-bold text-slate-900">
+                  1. Plant, Route & Master Part / Drawing Selection
+                </Text>
+                <Text className="text-slate-500 text-xs mt-0.5">
+                  Configure change origin, facility scope, and target drawing record
+                </Text>
+              </View>
+              <View className="px-2.5 py-1 rounded-md bg-blue-50 border border-blue-200">
+                <Text className="text-[10px] font-bold uppercase tracking-wider text-blue-700">
+                  Step 1 of 3
+                </Text>
+              </View>
             </View>
-          )}
 
-          <View className="bg-slate-900 rounded-xl p-4 flex-row items-center justify-between">
-            <Text className="text-slate-300 text-xs font-semibold">Total Costs - INR</Text>
-            <Text className="text-white text-lg font-extrabold">{costApplicable ? `₹${totalCost.toLocaleString('en-IN')}` : 'NA'}</Text>
-          </View>
+            <View className="gap-4 p-6">
+              {/* Row 1: Change Source & Intake Route */}
+              <View className="flex-row flex-wrap gap-4">
+                <View className="flex-1 min-w-[230px]">
+                  <View className="flex-row items-center justify-between h-6 mb-1.5">
+                    <Text className="text-xs font-semibold text-slate-700">Change Source</Text>
+                    <Text className="text-[10px] font-medium text-slate-400">Rule A3</Text>
+                  </View>
+                  <View className="flex-row p-1 border rounded-lg bg-slate-100 border-slate-200 h-[40px]">
+                    {(['CUSTOMER', 'INTERNAL'] as const).map((s) => {
+                      const active = changeSource === s;
+                      return (
+                        <Pressable
+                          key={s}
+                          onPress={() => setChangeSource(s)}
+                          className={`flex-1 rounded-md items-center justify-center ${
+                            active ? 'bg-white shadow-sm' : 'bg-transparent'
+                          }`}
+                        >
+                          <Text
+                            className={`text-xs ${
+                              active ? 'font-bold text-blue-700' : 'font-medium text-slate-600'
+                            }`}
+                          >
+                            {s === 'CUSTOMER' ? 'Customer' : 'Internal'}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
 
-          <View className="flex-row justify-between pt-2">
-            <Pressable onPress={() => setStep(2)} className="px-4 py-3 rounded-xl bg-slate-100">
-              <Text className="text-slate-700 text-xs font-bold">← Back</Text>
-            </Pressable>
-            <Pressable disabled={submitting || newDevelopingPart} onPress={handleSubmit} className={`px-6 py-3 rounded-xl ${newDevelopingPart ? 'bg-slate-300' : 'bg-red-600'}`}>
-              <Text className="text-white text-xs font-bold">{submitting ? 'Generating ECR #...' : 'Submit & Generate ECR'}</Text>
-            </Pressable>
-          </View>
-        </Animated.View>
-      )}
+                <View className="flex-1 min-w-[280px]">
+                  <View className="flex-row items-center justify-between h-6 mb-1.5">
+                    <Text className="text-xs font-semibold text-slate-700">Intake Route</Text>
+                    <Text className="text-[10px] font-medium text-slate-400">Rule B1</Text>
+                  </View>
+                  <View className="flex-row p-1 border rounded-lg bg-slate-100 border-slate-200 h-[40px]">
+                    {[
+                      { value: 'MARKETING', label: 'Marketing' },
+                      { value: 'QUALITY_PORTAL', label: 'Quality Portal' },
+                      { value: 'INTERNAL', label: 'Internal' },
+                    ].map((ch) => {
+                      const active = intakeChannel === ch.value;
+                      return (
+                        <Pressable
+                          key={ch.value}
+                          onPress={() => setIntakeChannel(ch.value)}
+                          className={`flex-1 px-2 rounded-md items-center justify-center ${
+                            active ? 'bg-white shadow-sm' : 'bg-transparent'
+                          }`}
+                        >
+                          <Text
+                            className={`text-xs ${
+                              active ? 'font-bold text-blue-700' : 'font-medium text-slate-600'
+                            }`}
+                            numberOfLines={1}
+                          >
+                            {ch.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              </View>
+
+              {/* Row 2: Plant & Customer (Aligned Same-Height Enterprise Fields) */}
+              <View className="flex-row flex-wrap items-start gap-4" style={{ zIndex: 20 }}>
+                {/* Plant Field */}
+                <View className="flex-1 min-w-[230px]">
+                  <View className="flex-row items-center justify-between h-6 mb-1.5">
+                    <Text className="text-xs font-semibold text-slate-700">Plant</Text>
+                    {selectedPlant ? (
+                      <View className="flex-row items-center gap-1 px-2 py-0.5 rounded bg-blue-50 border border-blue-200">
+                        <Lock size={10} color="#2563EB" />
+                        <Text className="text-[10px] font-semibold text-blue-700">
+                          Navbar Scope
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+
+                  {selectedPlant ? (
+                    <View className="flex-row items-center justify-between bg-slate-50 border border-slate-300 rounded-lg px-3 h-[40px]">
+                      <View className="flex-row items-center flex-1 min-w-0 gap-2 pr-2">
+                        <Building2 size={14} color="#2563EB" />
+                        <View className="px-1.5 py-0.5 rounded bg-slate-200/80">
+                          <Text className="text-[10px] font-bold text-slate-800">
+                            {plantCode}
+                          </Text>
+                        </View>
+                        {activePlantObj?.name ? (
+                          <Text className="flex-1 text-xs font-medium text-slate-600" numberOfLines={1}>
+                            {activePlantObj.name}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <View className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200">
+                        <Text className="text-[9px] font-bold text-emerald-700">Active</Text>
+                      </View>
+                    </View>
+                  ) : (
+                    <>
+                      <Pressable
+                        onPress={() => {
+                          setCustomerDropdownOpen(false);
+                          setPlantDropdownOpen((o) => !o);
+                        }}
+                        className="flex-row items-center justify-between bg-white border border-slate-300 rounded-lg px-3 h-[40px] hover:border-blue-500"
+                      >
+                        <View className="flex-row items-center flex-1 min-w-0 gap-2 pr-2">
+                          <Building2 size={14} color="#2563EB" />
+                          <View className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200">
+                            <Text className="text-[10px] font-bold text-slate-700">
+                              {plantCode}
+                            </Text>
+                          </View>
+                          {activePlantObj?.name ? (
+                            <Text className="flex-1 text-xs font-medium text-slate-700" numberOfLines={1}>
+                              {activePlantObj.name}
+                            </Text>
+                          ) : null}
+                        </View>
+                        <ChevronDown size={15} color="#64748B" />
+                      </Pressable>
+
+                                            {plantDropdownOpen && (
+                        <View className="mt-1.5 bg-white border border-slate-200 rounded-xl shadow-lg">
+                          <ScrollView nestedScrollEnabled style={{ maxHeight: 210 }}>
+                            {visiblePlants.map((p, idx) => {
+                              const active = plantCode === p.code;
+                              return (
+                                <Pressable
+                                  key={p.id}
+                                  onPress={() => {
+                                    setPlantId(p.id);
+                                    setPlantCode(p.code);
+                                    setPlantDropdownOpen(false);
+                                  }}
+                                  className={`px-3 py-2 flex-row items-center justify-between ${
+                                    idx < visiblePlants.length - 1 ? 'border-b border-slate-100' : ''
+                                  } ${active ? 'bg-blue-50/70' : 'bg-white hover:bg-slate-50'}`}
+                                >
+                                  <View className="flex-row items-center flex-1 gap-2 pr-2">
+                                    <View className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200">
+                                      <Text className="text-[10px] font-bold text-slate-700">
+                                        {p.code}
+                                      </Text>
+                                    </View>
+                                    <Text className="flex-1 text-xs font-medium text-slate-700" numberOfLines={1}>
+                                      {p.name}
+                                    </Text>
+                                  </View>
+                                  {active && <Check size={14} color="#2563EB" />}
+                                </Pressable>
+                              );
+                            })}
+                          </ScrollView>
+                        </View>
+                      )}
+                    </>
+                  )}
+                </View>
+
+                {/* Customer Dropdown + Add / Edit / Active-Deactivate */}
+                {changeSource === 'CUSTOMER' && (
+                  <View className="flex-1 min-w-[280px]">
+                    <View className="flex-row items-center justify-between h-6 mb-1.5">
+                      <Text className="text-xs font-semibold text-slate-700">Customer</Text>
+                      <Pressable
+                        onPress={openAddCustomerModal}
+                        className="flex-row items-center gap-1 px-2 py-0.5 rounded bg-blue-50 border border-blue-200"
+                      >
+                        <Plus size={11} color="#2563EB" />
+                        <Text className="text-[10px] font-bold text-blue-700">Add Customer</Text>
+                      </Pressable>
+                    </View>
+
+                    <Pressable
+                      onPress={() => {
+                        setPlantDropdownOpen(false);
+                        setCustomerDropdownOpen((o) => !o);
+                      }}
+                      className="flex-row items-center justify-between bg-white border border-slate-300 rounded-lg px-3 h-[40px] hover:border-blue-500"
+                    >
+                      <View className="flex-row items-center flex-1 min-w-0 gap-2 pr-2">
+                        {activeCustomerObj?.code ? (
+                          <View className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200">
+                            <Text className="text-[10px] font-bold text-slate-700">
+                              {activeCustomerObj.code}
+                            </Text>
+                          </View>
+                        ) : null}
+                        <Text
+                          className={`text-xs font-semibold flex-1 ${
+                            customerName ? 'text-slate-800' : 'text-slate-400'
+                          }`}
+                          numberOfLines={1}
+                        >
+                          {customerName || 'Select customer...'}
+                        </Text>
+                      </View>
+                      <ChevronDown size={15} color="#64748B" />
+                    </Pressable>
+
+                                      {customerDropdownOpen && (
+                      <View className="mt-1.5 bg-white border border-slate-200 rounded-xl shadow-lg">
+                        <ScrollView nestedScrollEnabled style={{ maxHeight: 240 }}>
+                          {customers.length === 0 ? (
+                            <Text className="px-4 py-3 text-xs text-center text-slate-500">
+                              No customers loaded. Click "+ Add Customer" or check backend API.
+                            </Text>
+                          ) : (
+                            customers.map((c, idx) => {
+                              const selected = customerId === c.id;
+                              const isActive = c.active !== false;
+                              return (
+                                <Pressable
+                                  key={c.id}
+                                  onPress={() => {
+                                    if (!isActive) {
+                                      showToast(`Customer "${c.name}" is inactive. Activate it first.`, 'error');
+                                      return;
+                                    }
+                                    setCustomerId(c.id);
+                                    setCustomerName(c.name);
+                                    setCustomerDropdownOpen(false);
+                                  }}
+                                  className={`px-3 py-2 flex-row items-center justify-between ${
+                                    idx < customers.length - 1 ? 'border-b border-slate-100' : ''
+                                  } ${
+                                    !isActive
+                                      ? 'bg-slate-50 opacity-75'
+                                      : selected
+                                      ? 'bg-blue-50/70'
+                                      : 'bg-white hover:bg-slate-50'
+                                  }`}
+                                >
+                                  <View className="flex-1 pr-2">
+                                    <Text
+                                      className={`text-xs font-semibold ${
+                                        selected ? 'text-blue-700' : 'text-slate-800'
+                                      }`}
+                                      numberOfLines={1}
+                                    >
+                                      {c.name}
+                                    </Text>
+                                    <Text className="text-[10px] text-slate-400" numberOfLines={1}>
+                                      {c.code}
+                                      {c.portalName ? ` • ${c.portalName}` : ''}
+                                    </Text>
+                                  </View>
+
+                                  <View className="flex-row items-center gap-1.5">
+                                    <View
+                                      className={`px-1.5 py-0.5 rounded border ${
+                                        isActive
+                                          ? 'bg-emerald-50 border-emerald-200'
+                                          : 'bg-red-50 border-red-200'
+                                      }`}
+                                    >
+                                      <Text
+                                        className={`text-[9px] font-bold ${
+                                          isActive ? 'text-emerald-700' : 'text-red-700'
+                                        }`}
+                                      >
+                                        {isActive ? 'Active' : 'Inactive'}
+                                      </Text>
+                                    </View>
+
+                                    <Pressable
+                                      onPress={(e: any) => {
+                                        e?.stopPropagation?.();
+                                        openEditCustomerModal(c);
+                                      }}
+                                      className="items-center justify-center border rounded-lg w-7 h-7 bg-slate-100 border-slate-200"
+                                    >
+                                      <Pencil size={11} color="#334155" />
+                                    </Pressable>
+
+                                    <Pressable
+                                      onPress={(e: any) => {
+                                        e?.stopPropagation?.();
+                                        handleToggleCustomerActive(c);
+                                      }}
+                                      className={`w-7 h-7 rounded-lg border items-center justify-center ${
+                                        isActive
+                                          ? 'bg-amber-50 border-amber-300'
+                                          : 'bg-emerald-50 border-emerald-300'
+                                      }`}
+                                    >
+                                      <Power size={11} color={isActive ? '#B45309' : '#047857'} />
+                                    </Pressable>
+                                  </View>
+                                </Pressable>
+                              );
+                            })
+                          )}
+                        </ScrollView>
+                      </View>
+                    )}
+                  </View>
+                )}
+              </View>
+
+              {/* Search Master Parts */}
+              <View className="pt-4 border-t border-slate-100">
+                <View className="flex-row items-center justify-between mb-1.5">
+                  <Text className="text-xs font-semibold text-slate-700">
+                    Search Master Parts
+                  </Text>
+                  <Text className="text-[10px] font-medium text-slate-400">
+                    Part # or Drawing # • Rule H1/H2
+                  </Text>
+                </View>
+                <View className="flex-row items-center gap-2.5 border border-slate-300 rounded-lg px-3 bg-slate-50 mb-3 h-[40px]">
+                  <Search size={15} color="#64748B" />
+                  <TextInput
+                    value={partQuery}
+                    onChangeText={handleSearchParts}
+                    placeholder="Type 3337028, Exciter, PEL-..."
+                    placeholderTextColor="#94A3B8"
+                    className="flex-1 text-sm text-slate-900"
+                  />
+                </View>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <View className="flex-row gap-2.5 pb-1">
+                    {parts.map((pt) => {
+                      const active = partId === pt.id;
+                      return (
+                        <Pressable
+                          key={pt.id}
+                          onPress={() => selectPart(pt)}
+                          className={`px-3.5 py-2.5 rounded-lg border min-w-[200px] ${
+                            active
+                              ? 'bg-blue-50 border-blue-500 shadow-sm'
+                              : 'bg-white border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          <Text
+                            className={`text-xs font-bold ${
+                              active ? 'text-blue-900' : 'text-slate-900'
+                            }`}
+                          >
+                            {pt.partName}
+                          </Text>
+                          <Text className="text-[11px] text-slate-500 mt-0.5">
+                            Drg: {pt.drawingNumber} • {pt.currentRevision}
+                            {pt.developingPart ? ' • DEV PART' : ''}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </ScrollView>
+              </View>
+
+              {/* Part Fields */}
+              <View className="flex-row flex-wrap gap-4">
+                <View className="flex-1 min-w-[200px]">
+                  <Text className="text-xs font-semibold text-slate-700 mb-1.5">
+                    Part Name <Text className="text-red-600">*</Text>
+                  </Text>
+                  <TextInput
+                    value={partName}
+                    onChangeText={setPartName}
+                    placeholder="e.g. Exciter Stator Frame"
+                    placeholderTextColor="#94A3B8"
+                    className="bg-white border border-slate-300 rounded-lg px-3.5 h-[40px] text-sm text-slate-900"
+                  />
+                </View>
+                <View className="flex-1 min-w-[160px]">
+                  <Text className="text-xs font-semibold text-slate-700 mb-1.5">
+                    Drawing Number
+                  </Text>
+                  <TextInput
+                    value={drawingNumber}
+                    onChangeText={setDrawingNumber}
+                    placeholder="e.g. 3337028"
+                    placeholderTextColor="#94A3B8"
+                    className="bg-white border border-slate-300 rounded-lg px-3.5 h-[40px] text-sm text-slate-900"
+                  />
+                </View>
+                <View className="flex-1 min-w-[160px]">
+                  <Text className="text-xs font-semibold text-slate-700 mb-1.5">
+                    Part Number <Text className="font-normal text-slate-400">(Optional)</Text>
+                  </Text>
+                  <TextInput
+                    value={partNumber}
+                    onChangeText={setPartNumber}
+                    placeholder="e.g. PEL-ESF-3337028"
+                    placeholderTextColor="#94A3B8"
+                    className="bg-white border border-slate-300 rounded-lg px-3.5 h-[40px] text-sm text-slate-900"
+                  />
+                </View>
+              </View>
+
+              {/* Rule A2 Developing Part Toggle */}
+              <View className="flex-row items-center justify-between px-4 py-3 border rounded-lg bg-amber-50/70 border-amber-200">
+                <View className="flex-1 pr-3">
+                  <Text className="text-xs font-bold text-amber-950">
+                    Is this a New Developing Part? (Rule A2)
+                  </Text>
+                  <Text className="text-[11px] text-amber-800 mt-0.5">
+                    ECR is not applicable for new developing parts regardless of revision status.
+                  </Text>
+                </View>
+                <Switch value={newDevelopingPart} onValueChange={setNewDevelopingPart} />
+              </View>
+
+              {newDevelopingPart && (
+                <View className="bg-red-50 border border-red-300 rounded-lg p-3.5 flex-row items-center gap-2.5">
+                  <AlertTriangle size={18} color="#DC2626" />
+                  <Text className="flex-1 text-xs font-semibold text-red-800">
+                    Blocked by Rule A2: Use the Drawing Vault to upload the revised drawing and
+                    trigger an Engineering Alert Mail instead of raising an ECR.
+                  </Text>
+                </View>
+              )}
+
+              {/* Footer Actions */}
+              <View className="flex-row justify-end pt-3 border-t border-slate-100">
+                <Pressable
+                  onPress={() => setStep(2)}
+                  className="flex-row items-center gap-2 px-5 py-2.5 shadow-sm bg-slate-900 rounded-lg"
+                >
+                  <Text className="text-xs font-bold text-white">Next: Change Details</Text>
+                  <ArrowRight size={14} color="#FFFFFF" />
+                </Pressable>
+              </View>
+            </View>
+          </Animated.View>
+        )}
+
+        {/* STEP 2 */}
+        {step === 2 && (
+          <Animated.View
+            entering={FadeInRight.duration(220)}
+            className="overflow-hidden bg-white border shadow-sm rounded-2xl border-slate-200"
+          >
+            <View className="flex-row items-center justify-between px-6 py-3.5 border-b bg-slate-50/90 border-slate-200">
+              <View>
+                <Text className="text-sm font-bold text-slate-900">
+                  2. Change Types, Multi-Language Translation & Dates
+                </Text>
+                <Text className="text-slate-500 text-xs mt-0.5">
+                  Classify root cause, document engineering specifications & schedule dates
+                </Text>
+              </View>
+              <View className="px-2.5 py-1 rounded-md bg-blue-50 border border-blue-200">
+                <Text className="text-[10px] font-bold uppercase tracking-wider text-blue-700">
+                  Step 2 of 3
+                </Text>
+              </View>
+            </View>
+
+            <View className="gap-4 p-6">
+              {/* Type of Change */}
+              <View>
+                <View className="flex-row items-center justify-between mb-2">
+                  <Text className="text-xs font-semibold text-slate-700">
+                    Type of Change
+                  </Text>
+                  <Text className="text-[10px] font-medium text-slate-400">
+                    Multi-select enabled • Rule C4
+                  </Text>
+                </View>
+                <View className="flex-row flex-wrap gap-2">
+                  {changeTypes.map((ct) => {
+                    const selected = selectedTypeIds.includes(ct.id);
+                    return (
+                      <Pressable
+                        key={ct.id}
+                        onPress={() => toggleChangeType(ct.id)}
+                        className={`flex-row items-center gap-1.5 px-3 py-1.5 rounded-lg border ${
+                          selected
+                            ? 'bg-blue-600 border-blue-600 shadow-sm'
+                            : 'bg-white border-slate-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        {selected && <Check size={12} color="#FFFFFF" />}
+                        <Text
+                          className={`text-xs font-semibold ${
+                            selected ? 'text-white' : 'text-slate-700'
+                          }`}
+                        >
+                          {ct.name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <View className="flex-row gap-2.5 mt-3">
+                  <TextInput
+                    value={newCauseName}
+                    onChangeText={setNewCauseName}
+                    placeholder="Add new change cause (Rule C1)..."
+                    placeholderTextColor="#94A3B8"
+                    className="flex-1 bg-slate-50 border border-slate-300 rounded-lg px-3.5 h-[38px] text-xs text-slate-900"
+                  />
+                  <Pressable
+                    onPress={handleAddCause}
+                    className="flex-row items-center gap-1.5 bg-slate-900 px-4 h-[38px] rounded-lg"
+                  >
+                    <Plus size={14} color="#FFFFFF" />
+                    <Text className="text-xs font-semibold text-white">Add Cause</Text>
+                  </Pressable>
+                </View>
+              </View>
+
+              {/* Reference & Source Language */}
+              <View className="flex-row flex-wrap gap-4">
+                <View className="flex-1 min-w-[200px]">
+                  <Text className="text-xs font-semibold text-slate-700 mb-1.5">
+                    Reference <Text className="font-normal text-slate-400">(Email / Portal Ref)</Text>
+                  </Text>
+                  <TextInput
+                    value={referenceText}
+                    onChangeText={setReferenceText}
+                    placeholder="e.g. Fw_ Exciter Stator frame latest rev.msg"
+                    placeholderTextColor="#94A3B8"
+                    className="bg-white border border-slate-300 rounded-lg px-3.5 h-[40px] text-sm text-slate-900"
+                  />
+                </View>
+                <View className="flex-1 min-w-[160px]">
+                  <Text className="text-xs font-semibold text-slate-700 mb-1.5">
+                    Source Language <Text className="font-normal text-slate-400">(Rule B2)</Text>
+                  </Text>
+                  <TextInput
+                    value={originalLanguage}
+                    onChangeText={setOriginalLanguage}
+                    placeholder="English / German / Japanese"
+                    placeholderTextColor="#94A3B8"
+                    className="bg-white border border-slate-300 rounded-lg px-3.5 h-[40px] text-sm text-slate-900"
+                  />
+                </View>
+              </View>
+
+              {originalLanguage.toLowerCase() !== 'english' && (
+                <View>
+                  <Text className="text-xs font-semibold text-slate-700 mb-1.5">
+                    Original Language Drawing Text
+                  </Text>
+                  <TextInput
+                    value={originalDescription}
+                    onChangeText={setOriginalDescription}
+                    multiline
+                    placeholder="e.g. Kein Durchgangsloch..."
+                    placeholderTextColor="#94A3B8"
+                    className="bg-white border border-slate-300 rounded-lg px-3.5 py-2.5 text-sm text-slate-900 min-h-[70px]"
+                  />
+                </View>
+              )}
+
+              {/* Description & Reason */}
+              <View>
+                <Text className="text-xs font-semibold text-slate-700 mb-1.5">
+                  Description of Change (Translated English) <Text className="text-red-600">*</Text>
+                </Text>
+                <TextInput
+                  value={changeDescription}
+                  onChangeText={setChangeDescription}
+                  multiline
+                  placeholder="Describe exact dimensional, tooling, process, or specification change..."
+                  placeholderTextColor="#94A3B8"
+                  className="bg-white border border-slate-300 rounded-lg px-3.5 py-2.5 text-sm text-slate-900 min-h-[92px]"
+                />
+              </View>
+
+              <View>
+                <Text className="text-xs font-semibold text-slate-700 mb-1.5">
+                  Reason for Change
+                </Text>
+                <TextInput
+                  value={changeReason}
+                  onChangeText={setChangeReason}
+                  multiline
+                  placeholder="Why is this change required?"
+                  placeholderTextColor="#94A3B8"
+                  className="bg-white border border-slate-300 rounded-lg px-3.5 py-2.5 text-sm text-slate-900 min-h-[64px]"
+                />
+              </View>
+
+              {/* Dates */}
+              <View className="flex-row flex-wrap gap-4">
+                <DatePickerField
+                  label="Issue Date"
+                  value={issueDate}
+                  onChange={setIssueDate}
+                  containerClassName="flex-1 min-w-[180px]"
+                />
+                <DatePickerField
+                  label="Target Implementation Date"
+                  value={targetDate}
+                  onChange={setTargetDate}
+                  containerClassName="flex-1 min-w-[180px]"
+                />
+              </View>
+
+              {retrospective && (
+                <View className="bg-amber-50 border border-amber-300 rounded-lg p-3.5 flex-row items-center gap-2.5">
+                  <AlertTriangle size={16} color="#D97706" />
+                  <Text className="flex-1 text-xs text-amber-900">
+                    Soft Notice (Rule I1): Target date precedes Issue Date. Allowed for
+                    retrospective documentation.
+                  </Text>
+                </View>
+              )}
+
+              {/* Footer Actions */}
+              <View className="flex-row justify-between pt-3 border-t border-slate-100">
+                <Pressable
+                  onPress={() => setStep(1)}
+                  className="px-5 py-2.5 border rounded-lg bg-slate-100 border-slate-200"
+                >
+                  <Text className="text-xs font-bold text-slate-700">← Back</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setStep(3)}
+                  className="flex-row items-center gap-2 px-5 py-2.5 shadow-sm bg-slate-900 rounded-lg"
+                >
+                  <Text className="text-xs font-bold text-white">Next: Effects & Cost</Text>
+                  <ArrowRight size={14} color="#FFFFFF" />
+                </Pressable>
+              </View>
+            </View>
+          </Animated.View>
+        )}
+
+        {/* STEP 3 */}
+        {step === 3 && (
+          <Animated.View
+            entering={FadeInRight.duration(220)}
+            className="overflow-hidden bg-white border shadow-sm rounded-2xl border-slate-200"
+          >
+            <View className="flex-row items-center justify-between px-6 py-3.5 border-b bg-slate-50/90 border-slate-200">
+              <View>
+                <Text className="text-sm font-bold text-slate-900">
+                  3. Change Effects & Cost Effects (INR)
+                </Text>
+                <Text className="text-slate-500 text-xs mt-0.5">
+                  Assess operational impact across inventory, tooling, documentation & cost
+                </Text>
+              </View>
+              <View className="px-2.5 py-1 rounded-md bg-blue-50 border border-blue-200">
+                <Text className="text-[10px] font-bold uppercase tracking-wider text-blue-700">
+                  Step 3 of 3
+                </Text>
+              </View>
+            </View>
+
+            <View className="gap-4 p-6">
+              {/* Change Effects Grid */}
+              <View>
+                <Text className="mb-2 text-xs font-semibold text-slate-700">
+                  Change Effects Assessment
+                </Text>
+                <View className="flex-row flex-wrap gap-2.5">
+                  {[
+                    { label: 'Product in Field', val: effectField, set: setEffectField },
+                    { label: 'Product in Inventory', val: effectInv, set: setEffectInv },
+                    { label: 'Fixture / Tools / Gauges', val: effectTools, set: setEffectTools },
+                    { label: 'Documentation', val: effectDocs, set: setEffectDocs },
+                  ].map((row) => (
+                    <Pressable
+                      key={row.label}
+                      onPress={() => row.set(!row.val)}
+                      className={`w-full md:w-[49%] flex-row items-center justify-between px-3.5 py-2.5 rounded-lg border ${
+                        row.val
+                          ? 'bg-blue-50/70 border-blue-400'
+                          : 'bg-slate-50 border-slate-200'
+                      }`}
+                    >
+                      <Text
+                        className={`text-xs font-semibold ${
+                          row.val ? 'text-blue-950' : 'text-slate-700'
+                        }`}
+                      >
+                        {row.label}
+                      </Text>
+                      <View
+                        className={`w-5 h-5 rounded items-center justify-center ${
+                          row.val ? 'bg-blue-600' : 'bg-white border border-slate-300'
+                        }`}
+                      >
+                        {row.val && <Check size={12} color="#FFFFFF" />}
+                      </View>
+                    </Pressable>
+                  ))}
+                </View>
+
+                <TextInput
+                  value={effectOthers}
+                  onChangeText={setEffectOthers}
+                  placeholder="Other effects (or NONE)"
+                  placeholderTextColor="#94A3B8"
+                  className="mt-3 bg-white border border-slate-300 rounded-lg px-3.5 h-[40px] text-sm text-slate-900"
+                />
+              </View>
+
+              {/* Commercial / Cost Impact */}
+              <View className="flex-row items-center justify-between px-4 py-3 border rounded-lg bg-slate-50 border-slate-200">
+                <View className="flex-1 pr-3">
+                  <Text className="text-xs font-bold text-slate-900">
+                    Commercial / Cost Impact Applicable? (Rule D3)
+                  </Text>
+                  <Text className="text-[11px] text-slate-500 mt-0.5">
+                    Enable to record rework, scrap, tooling, or recertification costs in INR
+                  </Text>
+                </View>
+                <Switch value={costApplicable} onValueChange={setCostApplicable} />
+              </View>
+
+              {costApplicable && (
+                <View className="flex-row flex-wrap gap-3 p-4 border rounded-lg bg-slate-50/70 border-slate-200">
+                  {[
+                    { label: 'Prod. Rework', val: costRework, set: setCostRework },
+                    { label: 'Prod. Scrap', val: costScrap, set: setCostScrap },
+                    { label: 'Raw Matl. Scrap', val: costRaw, set: setCostRaw },
+                    { label: 'Revised Tooling', val: costTooling, set: setCostTooling },
+                    { label: 'Recertification', val: costRecert, set: setCostRecert },
+                    { label: 'Other INR', val: costOther, set: setCostOther },
+                  ].map((c) => (
+                    <View key={c.label} className="w-[48%] md:w-[32%] min-w-[140px]">
+                      <Text className="text-[11px] font-semibold text-slate-600 mb-1">
+                        {c.label}
+                      </Text>
+                      <TextInput
+                        value={c.val}
+                        onChangeText={c.set}
+                        keyboardType="numeric"
+                        className="bg-white border border-slate-300 rounded-lg px-3 h-[38px] text-sm text-slate-900"
+                      />
+                    </View>
+                  ))}
+                </View>
+              )}
+
+              {/* Total Cost Summary */}
+              <View className="flex-row items-center justify-between px-5 py-3.5 bg-slate-900 rounded-xl">
+                <View>
+                  <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">
+                    Total Estimated Impact
+                  </Text>
+                  <Text className="text-slate-200 text-xs font-medium mt-0.5">
+                    Total Costs - INR
+                  </Text>
+                </View>
+                <Text className="text-lg font-extrabold text-white">
+                  {costApplicable ? `₹${totalCost.toLocaleString('en-IN')}` : 'NA'}
+                </Text>
+              </View>
+
+              {/* Footer Actions */}
+              <View className="flex-row items-center justify-between pt-3 border-t border-slate-100">
+                <Pressable
+                  onPress={() => setStep(2)}
+                  className="px-5 py-2.5 border rounded-lg bg-slate-100 border-slate-200"
+                >
+                  <Text className="text-xs font-bold text-slate-700">← Back</Text>
+                </Pressable>
+                <Pressable
+                  disabled={submitting || newDevelopingPart}
+                  onPress={handleSubmit}
+                  className={`flex-row items-center gap-2 px-5 py-2.5 rounded-lg shadow-sm ${
+                    newDevelopingPart ? 'bg-slate-300' : 'bg-blue-600'
+                  }`}
+                >
+                  <ShieldCheck size={16} color="#FFFFFF" />
+                  <Text className="text-xs font-bold text-white">
+                    {submitting ? 'Generating ECR #...' : 'Submit & Generate ECR'}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          </Animated.View>
+        )}
+      </View>
+
+      {/* Add / Edit Customer Modal */}
+      <Modal
+        visible={customerModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCustomerModalOpen(false)}
+      >
+        <Pressable
+          className="items-center justify-center flex-1 p-4 bg-black/40"
+          onPress={() => setCustomerModalOpen(false)}
+        >
+          <Pressable
+            onPress={(e) => e.stopPropagation()}
+            className="w-full max-w-md overflow-hidden bg-white border shadow-2xl rounded-2xl border-slate-200"
+          >
+            <View className="flex-row items-center justify-between px-5 py-3.5 bg-slate-900">
+              <Text className="text-sm font-bold text-white">
+                {editingCustomerId != null ? 'Edit Customer' : 'Add New Customer'}
+              </Text>
+              <Pressable
+                onPress={() => setCustomerModalOpen(false)}
+                className="p-1 rounded-lg bg-slate-800"
+              >
+                <X size={15} color="#CBD5E1" />
+              </Pressable>
+            </View>
+
+            <View className="p-5 gap-3.5">
+              <View>
+                <Text className="mb-1 text-xs font-semibold text-slate-700">
+                  Customer Name <Text className="text-red-600">*</Text>
+                </Text>
+                <TextInput
+                  value={custName}
+                  onChangeText={setCustName}
+                  placeholder="e.g. Andritz Hydro"
+                  placeholderTextColor="#94A3B8"
+                  className="bg-white border border-slate-300 rounded-lg px-3.5 h-[40px] text-sm text-slate-900"
+                />
+              </View>
+
+              <View>
+                <Text className="mb-1 text-xs font-semibold text-slate-700">
+                  Code{' '}
+                  <Text className="font-normal text-slate-400">
+                    {editingCustomerId != null ? '(Read-only)' : '(Optional — auto-generated)'}
+                  </Text>
+                </Text>
+                <TextInput
+                  value={custCode}
+                  onChangeText={setCustCode}
+                  editable={editingCustomerId == null}
+                  placeholder="e.g. ANDRITZ"
+                  placeholderTextColor="#94A3B8"
+                  className={`border border-slate-300 rounded-lg px-3.5 h-[40px] text-sm ${
+                    editingCustomerId != null ? 'bg-slate-100 text-slate-500' : 'bg-white text-slate-900'
+                  }`}
+                />
+              </View>
+
+              <View>
+                <Text className="mb-1 text-xs font-semibold text-slate-700">
+                  Contact Email
+                </Text>
+                <TextInput
+                  value={custEmail}
+                  onChangeText={setCustEmail}
+                  placeholder="quality@customer.com"
+                  placeholderTextColor="#94A3B8"
+                  className="bg-white border border-slate-300 rounded-lg px-3.5 h-[40px] text-sm text-slate-900"
+                />
+              </View>
+
+              <View>
+                <Text className="mb-1 text-xs font-semibold text-slate-700">
+                  Portal Name
+                </Text>
+                <TextInput
+                  value={custPortal}
+                  onChangeText={setCustPortal}
+                  placeholder="e.g. Customer Quality Portal"
+                  placeholderTextColor="#94A3B8"
+                  className="bg-white border border-slate-300 rounded-lg px-3.5 h-[40px] text-sm text-slate-900"
+                />
+              </View>
+
+              <View className="flex-row justify-end gap-2 pt-2">
+                <Pressable
+                  onPress={() => setCustomerModalOpen(false)}
+                  className="px-4 py-2 border rounded-lg bg-slate-100 border-slate-200"
+                >
+                  <Text className="text-xs font-semibold text-slate-700">Cancel</Text>
+                </Pressable>
+                <Pressable
+                  disabled={savingCustomer}
+                  onPress={handleSaveCustomer}
+                  className="px-5 py-2 bg-blue-600 rounded-lg"
+                >
+                  <Text className="text-xs font-bold text-white">
+                    {savingCustomer
+                      ? 'Saving...'
+                      : editingCustomerId != null
+                      ? 'Update Customer'
+                      : 'Save Customer'}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </ScrollView>
   );
 }

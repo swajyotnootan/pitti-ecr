@@ -63,6 +63,16 @@ export interface Plant {
   active?: boolean;
 }
 
+
+export interface Customer {
+  id: number;
+  code: string;
+  name: string;
+  contactEmail: string;
+  portalName: string;
+  active?: boolean;
+}
+
 export interface RoleDefinition {
   role: string;
   label: string;

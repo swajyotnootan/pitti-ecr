@@ -126,8 +126,8 @@ export function EcrDetailScreen({
 
   if (!bundle) {
     return (
-      <View className="flex-1 items-center justify-center bg-slate-50">
-        <Text className="text-slate-500 text-sm">Loading ECR Workspace...</Text>
+      <View className="items-center justify-center flex-1 bg-slate-50">
+        <Text className="text-sm text-slate-500">Loading ECR Workspace...</Text>
       </View>
     );
   }
@@ -325,7 +325,7 @@ export function EcrDetailScreen({
         refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}
       >
         {/* Top Record Header */}
-        <View className="bg-white rounded-2xl border border-slate-200 p-4 gap-3">
+        <View className="gap-3 p-4 bg-white border rounded-2xl border-slate-200">
           <View className="flex-row flex-wrap items-center justify-between gap-2">
             <View className="flex-row items-center gap-2.5">
               <Pressable onPress={onBack} className="p-2 rounded-xl bg-slate-100">
@@ -333,14 +333,14 @@ export function EcrDetailScreen({
               </Pressable>
               <View>
                 <View className="flex-row items-center gap-2">
-                  <Text className="text-slate-900 font-extrabold text-lg">
+                  <Text className="text-lg font-extrabold text-slate-900">
                     ECR {r.ecrNumber}
                   </Text>
                   <Text className="text-xs text-slate-400">
                     {r.formatNo} (REV {r.formatRev})
                   </Text>
                 </View>
-                <Text className="text-slate-600 text-xs">
+                <Text className="text-xs text-slate-600">
                   {r.partName} • Drg: {r.drawingNumber || '—'} • Plant: {r.plantCode}
                 </Text>
               </View>
@@ -353,16 +353,16 @@ export function EcrDetailScreen({
                 className="flex-row items-center gap-1.5 bg-slate-900 px-3 py-2 rounded-xl"
               >
                 <FileDown size={14} color="#FFFFFF" />
-                <Text className="text-white text-xs font-bold">Export 4-Page PDF</Text>
+                <Text className="text-xs font-bold text-white">Export 4-Page PDF</Text>
               </Pressable>
               {(r.status === 'FEASIBILITY_REVIEW' || r.status === 'PENDING_APPROVAL') &&
                 canRejectEcr && (
                   <Pressable
                     onPress={() => setShowRejectModal(true)}
-                    className="flex-row items-center gap-1 border border-red-300 bg-red-50 px-3 py-2 rounded-xl"
+                    className="flex-row items-center gap-1 px-3 py-2 border border-red-300 bg-red-50 rounded-xl"
                   >
                     <XCircle size={14} color="#DC2626" />
-                    <Text className="text-red-700 text-xs font-bold">Reject ECR</Text>
+                    <Text className="text-xs font-bold text-red-700">Reject ECR</Text>
                   </Pressable>
                 )}
               {r.status === 'REJECTED' && canInitiateEcr && (
@@ -371,7 +371,7 @@ export function EcrDetailScreen({
                   className="flex-row items-center gap-1 bg-slate-900 px-3.5 py-2 rounded-xl"
                 >
                   <RotateCcw size={14} color="#FFFFFF" />
-                  <Text className="text-white text-xs font-bold">
+                  <Text className="text-xs font-bold text-white">
                     Revise & Resubmit
                   </Text>
                 </Pressable>
@@ -382,7 +382,7 @@ export function EcrDetailScreen({
                     onPress={() => handleTransition(nextStep.target)}
                     className="bg-blue-600 px-3.5 py-2 rounded-xl"
                   >
-                    <Text className="text-white text-xs font-bold">{nextStep.label}</Text>
+                    <Text className="text-xs font-bold text-white">{nextStep.label}</Text>
                   </Pressable>
                 ) : (
                   <View className="flex-row items-center gap-1.5 bg-slate-100 border border-slate-200 px-3 py-2 rounded-xl">
@@ -412,10 +412,10 @@ export function EcrDetailScreen({
           </View>
 
           {r.status === 'REJECTED' && (
-            <View className="bg-red-50 border border-red-300 rounded-xl p-3 flex-row items-start gap-2">
+            <View className="flex-row items-start gap-2 p-3 border border-red-300 bg-red-50 rounded-xl">
               <XCircle size={16} color="#DC2626" />
               <View className="flex-1">
-                <Text className="text-red-900 text-xs font-bold">
+                <Text className="text-xs font-bold text-red-900">
                   ECR Rejected — Action Required
                 </Text>
                 <Text className="text-red-800 text-xs mt-0.5">
@@ -428,7 +428,7 @@ export function EcrDetailScreen({
           {r.retrospectiveWarning && (
             <View className="bg-amber-50 border border-amber-200 rounded-xl p-2.5 flex-row items-center gap-2">
               <AlertTriangle size={15} color="#D97706" />
-              <Text className="text-xs text-amber-900 flex-1">
+              <Text className="flex-1 text-xs text-amber-900">
                 Retrospective Notice (I1): Target Date ({r.targetImplementationDate}) precedes Issue Date ({r.issueDate}).
               </Text>
             </View>
@@ -437,7 +437,7 @@ export function EcrDetailScreen({
           {r.status === 'CLOSED' && (
             <View className="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 flex-row items-center gap-2">
               <Lock size={15} color="#059669" />
-              <Text className="text-xs text-emerald-900 flex-1">
+              <Text className="flex-1 text-xs text-emerald-900">
                 Closed on {r.closeDate} by {r.closedByName} ({r.closedByRole}) • Integrity: {r.recordIntegrityHash?.slice(0, 28)}...
               </Text>
             </View>
@@ -486,15 +486,15 @@ export function EcrDetailScreen({
         {/* TAB 1: OVERVIEW, FEASIBILITY, DISPOSITION & CUT-OFF */}
         {tab === 'overview' && (
           <View className="gap-4">
-            <View className="bg-white rounded-2xl border border-slate-200 p-4 gap-3">
-              <Text className="text-slate-900 font-bold text-sm">
+            <View className="gap-3 p-4 bg-white border rounded-2xl border-slate-200">
+              <Text className="text-sm font-bold text-slate-900">
                 1-3. Change Details & Multi-Language Record
               </Text>
               <View className="flex-row flex-wrap gap-2">
                 {bundle.changeTypeNames.map((name) => (
                   <View
                     key={name}
-                    className="bg-red-50 border border-red-200 px-3 py-1 rounded-full"
+                    className="px-3 py-1 border border-red-200 rounded-full bg-red-50"
                   >
                     <Text className="text-xs font-semibold text-red-700">{name}</Text>
                   </View>
@@ -504,15 +504,15 @@ export function EcrDetailScreen({
                 Originator: {r.originatorName} • Customer: {r.customerName || 'Internal'} • Ref: {r.referenceText || '—'}
               </Text>
               {r.originalDescription ? (
-                <View className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                <View className="p-3 border bg-slate-50 border-slate-200 rounded-xl">
                   <Text className="text-[11px] font-bold text-slate-500">
                     Original ({r.originalLanguage})
                   </Text>
                   <Text className="text-xs text-slate-700 mt-0.5">{r.originalDescription}</Text>
                 </View>
               ) : null}
-              <Text className="text-sm text-slate-900 leading-5">{r.changeDescription}</Text>
-              <View className="flex-row flex-wrap justify-between bg-slate-50 p-3 rounded-xl">
+              <Text className="text-sm leading-5 text-slate-900">{r.changeDescription}</Text>
+              <View className="flex-row flex-wrap justify-between p-3 bg-slate-50 rounded-xl">
                 <Text className="text-xs text-slate-600">Issue: {r.issueDate}</Text>
                 <Text className="text-xs text-slate-600">
                   Target: {r.targetImplementationDate || '—'}
@@ -526,8 +526,8 @@ export function EcrDetailScreen({
               </View>
             </View>
 
-            <View className="bg-white rounded-2xl border border-slate-200 p-4 gap-3">
-              <Text className="text-slate-900 font-bold text-sm">
+            <View className="gap-3 p-4 bg-white border rounded-2xl border-slate-200">
+              <Text className="text-sm font-bold text-slate-900">
                 4. Feasibility Review & ECR Leaders
               </Text>
               <View className="flex-row items-center justify-between">
@@ -551,12 +551,12 @@ export function EcrDetailScreen({
                 onChangeText={setFeasibilityComments}
                 multiline
                 placeholder="Feasibility review comments..."
-                className="border border-slate-300 rounded-xl p-3 text-xs bg-slate-50"
+                className="p-3 text-xs border border-slate-300 rounded-xl bg-slate-50"
               />
             </View>
 
-            <View className="bg-white rounded-2xl border border-slate-200 p-4 gap-3">
-              <Text className="text-slate-900 font-bold text-sm">
+            <View className="gap-3 p-4 bg-white border rounded-2xl border-slate-200">
+              <Text className="text-sm font-bold text-slate-900">
                 6-7. Material Disposition & Cut-off Plan (Rules E1, E2, E3)
               </Text>
               <View className="flex-row flex-wrap gap-2">
@@ -587,7 +587,7 @@ export function EcrDetailScreen({
                   value={dispositionOther}
                   onChangeText={setDispositionOther}
                   placeholder="Specify other disposition..."
-                  className="border border-slate-300 rounded-xl px-3 py-2 text-xs"
+                  className="px-3 py-2 text-xs border border-slate-300 rounded-xl"
                 />
               )}
 
@@ -625,7 +625,7 @@ export function EcrDetailScreen({
               </View>
 
               {!readOnly && (
-                <View className="flex-row flex-wrap justify-between items-center pt-2 gap-2">
+                <View className="flex-row flex-wrap items-center justify-between gap-2 pt-2">
                   <Pressable
                     onPress={() => handleUploadAttachment('DISPOSITION_PDF')}
                     className="flex-row items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100"
@@ -639,7 +639,7 @@ export function EcrDetailScreen({
                     onPress={saveOverviewChanges}
                     className="bg-slate-900 px-5 py-2.5 rounded-xl"
                   >
-                    <Text className="text-white text-xs font-bold">Save Changes</Text>
+                    <Text className="text-xs font-bold text-white">Save Changes</Text>
                   </Pressable>
                 </View>
               )}
@@ -662,8 +662,8 @@ export function EcrDetailScreen({
         {/* TAB 3: APPROVAL PANEL & SHA-256 AUDIT */}
         {tab === 'approvals' && (
           <View className="gap-4">
-            <View className="bg-white rounded-2xl border border-slate-200 p-4 gap-3">
-              <Text className="text-slate-900 font-bold text-sm">
+            <View className="gap-3 p-4 bg-white border rounded-2xl border-slate-200">
+              <Text className="text-sm font-bold text-slate-900">
                 5. Cross-Functional Approval Panel (Role-Enforced Approve / Reject)
               </Text>
               {bundle.approvals.map((slot) => {
@@ -675,7 +675,7 @@ export function EcrDetailScreen({
                     className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 flex-row flex-wrap items-center justify-between gap-2"
                   >
                     <View className="flex-1 min-w-[200px]">
-                      <View className="flex-row items-center gap-2 flex-wrap">
+                      <View className="flex-row flex-wrap items-center gap-2">
                         <Text className="text-sm font-bold text-slate-900">
                           {slot.departmentTitle}
                         </Text>
@@ -711,7 +711,7 @@ export function EcrDetailScreen({
                             className="flex-row items-center gap-1 bg-slate-900 px-3 py-1.5 rounded-lg"
                           >
                             <ShieldCheck size={13} color="#FFFFFF" />
-                            <Text className="text-white text-xs font-bold">
+                            <Text className="text-xs font-bold text-white">
                               Approve / Reject
                             </Text>
                           </Pressable>
@@ -730,8 +730,8 @@ export function EcrDetailScreen({
               })}
             </View>
 
-            <View className="bg-white rounded-2xl border border-slate-200 p-4 gap-2">
-              <Text className="text-slate-900 font-bold text-sm">
+            <View className="gap-2 p-4 bg-white border rounded-2xl border-slate-200">
+              <Text className="text-sm font-bold text-slate-900">
                 Tamper-Evident Digital Signature Audit Log
               </Text>
               {bundle.auditLogs.length === 0 ? (
@@ -759,9 +759,9 @@ export function EcrDetailScreen({
         {/* TAB 4: TRAINING SIGNOFF & 6-MONTH EFFECTIVENESS CHECK */}
         {tab === 'training' && (
           <View className="gap-4">
-            <View className="bg-white rounded-2xl border border-slate-200 p-4 gap-3">
+            <View className="gap-3 p-4 bg-white border rounded-2xl border-slate-200">
               <View className="flex-row items-center justify-between">
-                <Text className="text-slate-900 font-bold text-sm">
+                <Text className="text-sm font-bold text-slate-900">
                   ECR Training Signoff & Skill Matrix Sync (Rules F2, F3, F4)
                 </Text>
                 <Switch
@@ -771,7 +771,7 @@ export function EcrDetailScreen({
                 />
               </View>
 
-              <View className="flex-row flex-wrap gap-2 items-center">
+              <View className="flex-row flex-wrap items-center gap-2">
                 <TextInput
                   editable={!readOnly}
                   value={trainerName}
@@ -793,7 +793,7 @@ export function EcrDetailScreen({
               </View>
 
               {!readOnly && (
-                <View className="bg-slate-50 p-3 rounded-xl border border-slate-200 gap-2">
+                <View className="gap-2 p-3 border bg-slate-50 rounded-xl border-slate-200">
                   <Text className="text-xs font-bold text-slate-700">
                     Record Trained Employee (Auto-writes to Skill Matrix)
                   </Text>
@@ -818,10 +818,10 @@ export function EcrDetailScreen({
                     />
                     <Pressable
                       onPress={handleAddTrainee}
-                      className="bg-slate-900 px-4 py-2 rounded-lg flex-row items-center gap-1"
+                      className="flex-row items-center gap-1 px-4 py-2 rounded-lg bg-slate-900"
                     >
                       <UserCheck size={14} color="#FFFFFF" />
-                      <Text className="text-white text-xs font-bold">Record</Text>
+                      <Text className="text-xs font-bold text-white">Record</Text>
                     </Pressable>
                   </View>
                 </View>
@@ -844,11 +844,11 @@ export function EcrDetailScreen({
               </View>
             </View>
 
-            <View className="bg-white rounded-2xl border border-slate-200 p-4 gap-3">
+            <View className="gap-3 p-4 bg-white border rounded-2xl border-slate-200">
               <View className="flex-row items-center justify-between">
                 <View className="flex-row items-center gap-2">
                   <CheckCircle2 size={18} color="#0F172A" />
-                  <Text className="text-slate-900 font-bold text-sm">
+                  <Text className="text-sm font-bold text-slate-900">
                     6-Month Periodic Effectiveness Check (Rule F5)
                   </Text>
                 </View>
@@ -873,14 +873,14 @@ export function EcrDetailScreen({
                         value={effObs}
                         onChangeText={setEffObs}
                         placeholder="Verification observations after 6 months..."
-                        className="border border-slate-300 rounded-xl px-3 py-2 text-xs"
+                        className="px-3 py-2 text-xs border border-slate-300 rounded-xl"
                       />
                       <View className="flex-row gap-2">
                         <Pressable
                           onPress={() => handleEffectiveness('EFFECTIVE')}
                           className="flex-1 bg-emerald-600 py-2.5 rounded-xl items-center"
                         >
-                          <Text className="text-white text-xs font-bold">
+                          <Text className="text-xs font-bold text-white">
                             Mark Effective ✓
                           </Text>
                         </Pressable>
@@ -888,7 +888,7 @@ export function EcrDetailScreen({
                           onPress={() => handleEffectiveness('NOT_EFFECTIVE')}
                           className="flex-1 bg-red-600 py-2.5 rounded-xl items-center"
                         >
-                          <Text className="text-white text-xs font-bold">
+                          <Text className="text-xs font-bold text-white">
                             Ineffective / Reopen
                           </Text>
                         </Pressable>
@@ -913,9 +913,9 @@ export function EcrDetailScreen({
               onRefresh={load}
             />
 
-            <View className="bg-white rounded-2xl border border-slate-200 p-4 gap-3">
+            <View className="gap-3 p-4 bg-white border rounded-2xl border-slate-200">
               <View className="flex-row flex-wrap items-center justify-between gap-2">
-                <Text className="text-slate-900 font-bold text-sm">
+                <Text className="text-sm font-bold text-slate-900">
                   ECR Attachments (Emails, Translations, Evidence — Rules B2, I4)
                 </Text>
                 <Pressable
@@ -923,7 +923,7 @@ export function EcrDetailScreen({
                   className="flex-row items-center gap-1.5 bg-slate-900 px-3 py-2 rounded-xl"
                 >
                   <FileUp size={14} color="#FFFFFF" />
-                  <Text className="text-white text-xs font-bold">Attach File</Text>
+                  <Text className="text-xs font-bold text-white">Attach File</Text>
                 </Pressable>
               </View>
 
@@ -936,7 +936,7 @@ export function EcrDetailScreen({
                   <Pressable
                     key={att.id}
                     onPress={() => Linking.openURL(qmsApi.attachmentDownloadUrl(att.id))}
-                    className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex-row justify-between items-center"
+                    className="flex-row items-center justify-between p-3 border rounded-xl bg-slate-50 border-slate-200"
                   >
                     <View>
                       <Text className="text-xs font-bold text-slate-900">{att.fileName}</Text>
@@ -967,9 +967,9 @@ export function EcrDetailScreen({
         animationType="fade"
         onRequestClose={() => setShowRejectModal(false)}
       >
-        <View className="flex-1 bg-black/60 items-center justify-center p-4">
-          <View className="w-full max-w-md bg-white rounded-2xl p-6 border border-slate-200 gap-3">
-            <Text className="text-slate-900 font-bold text-base">
+        <View className="items-center justify-center flex-1 p-4 bg-black/60">
+          <View className="w-full max-w-md gap-3 p-6 bg-white border rounded-2xl border-slate-200">
+            <Text className="text-base font-bold text-slate-900">
               Reject ECR {r.ecrNumber}
             </Text>
             <Text className="text-xs text-slate-600">
@@ -987,7 +987,7 @@ export function EcrDetailScreen({
                 onPress={() => setShowRejectModal(false)}
                 className="flex-1 py-2.5 rounded-xl bg-slate-100 items-center"
               >
-                <Text className="text-slate-700 text-xs font-bold">Cancel</Text>
+                <Text className="text-xs font-bold text-slate-700">Cancel</Text>
               </Pressable>
               <Pressable
                 disabled={!rejectReason.trim()}
@@ -1001,7 +1001,7 @@ export function EcrDetailScreen({
                   rejectReason.trim() ? 'bg-red-600' : 'bg-slate-300'
                 }`}
               >
-                <Text className="text-white text-xs font-bold">Confirm Reject</Text>
+                <Text className="text-xs font-bold text-white">Confirm Reject</Text>
               </Pressable>
             </View>
           </View>
