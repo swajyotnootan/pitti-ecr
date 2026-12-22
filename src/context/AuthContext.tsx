@@ -72,9 +72,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const canViewObsolete =
     !!role && ['ENGINEERING', 'ENGINEERING_MGR', 'ADMIN'].includes(role);
 
-  // Rule F1: Formal closure is done by Plant Head / HOD QA (GM/ADMIN override).
-  const canCloseEcr =
-    !!role && ['PLANT_HEAD', 'HOD_QA', 'GM', 'ADMIN'].includes(role);
+  // Rule F1: Formal closure is done by Plant Head only.
+  const canCloseEcr = role === 'PLANT_HEAD';
 
   const canManageUsers =
     !!role && ['ADMIN', 'PLANT_HEAD', 'GM'].includes(role);
