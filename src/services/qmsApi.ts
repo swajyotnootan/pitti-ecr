@@ -1,0 +1,416 @@
+import { apiRequest, API_BASE_URL } from './apiClient';
+import {
+  ChecklistCustomCatalog,
+  ChecklistItem,
+  ChangeTypeMaster,
+  ControlledDrawing,
+  Customer,
+  DashboardKpis,
+  DrawingComparison,
+  EcrApproval,
+  EcrAttachment,
+  EcrDetailBundle,
+  EcrRecord,
+  EcrStatus,
+  EffectivenessCheck,
+  EngineeringAlertLog,
+  PartMaster,
+  Plant,
+  RoleResponsibility,
+  SecondaryComplianceDoc,
+  SkillMatrixRecord,
+  TrainingSignoff,
+  UserRole,
+  UserSummary,
+  RoleDefinition,
+} from '@/types/qms';
+
+export const qmsApi = {
+  login: (username: string, password: string) =>
+    apiRequest<{ token: string; user: UserSummary }>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    }),
+  listUsers: () => apiRequest<UserSummary[]>('/auth/users'),
+  listAllUsers: () => apiRequest<UserSummary[]>('/auth/users/all'),
+  createUser: (payload: {
+    username: string;
+    fullName: string;
+    employeeCode?: string;
+    email: string;
+    password: string;
+    signaturePin?: string;
+    profileImage?: string;
+    signatureImage?: string;
+    role: UserRole;
+    department: string;
+    plantCode?: string;
+  }) =>
+    apiRequest<UserSummary>('/auth/users', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+ updateUser: (
+    id: number,
+    payload: {
+      fullName?: string;
+      employeeCode?: string;
+      email?: string;
+      role?: UserRole;
+      department?: string;
+      plantCode?: string;
+      active?: boolean;
+      newPassword?: string;
+      newSignaturePin?: string;
+      profileImage?: string;
+      signatureImage?: string;
+      clearProfileImage?: boolean;
+      clearSignatureImage?: boolean;
+    }
+  ) =>
+    apiRequest<UserSummary>(`/auth/users/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+     deleteUser: (id: number) =>
+    apiRequest<{ id: number; permanentlyDeleted: boolean; message: string }>(`/auth/users/${id}`, {
+      method: 'DELETE',
+    }),
+      getMyProfile: () => apiRequest<UserSummary>('/auth/me/profile'),
+
+
+       updateMyProfile: (payload: {
+    fullName?: string;
+    employeeCode?: string;
+    email?: string;
+    department?: string;
+    plantCode?: string;
+    newPassword?: string;
+    newSignaturePin?: string;
+    profileImage?: string;
+    signatureImage?: string;
+    clearProfileImage?: boolean;
+    clearSignatureImage?: boolean;
+  }) =>
+    apiRequest<UserSummary>('/auth/me/profile', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+
+    getMySignature: () =>
+    apiRequest<{ hasSignature: boolean; signatureImage?: string }>('/auth/me/signature'),
+
+  saveMySignature: (signatureImage: string) =>
+    apiRequest<{ hasSignature: boolean; signatureImage?: string }>('/auth/me/signature', {
+      method: 'POST',
+      body: JSON.stringify({ signatureImage }),
+    }),
+
+
+  deleteMySignature: () =>
+    apiRequest<{ hasSignature: boolean; signatureImage?: string }>('/auth/me/signature', {
+      method: 'DELETE',
+    }),
+
+  deleteMyProfileImage: () =>
+    apiRequest<void>('/auth/me/profile-image', { method: 'DELETE' }),
+
+  deleteUserSignature: (id: number) =>
+    apiRequest<{ hasSignature: boolean; signatureImage?: string }>(`/auth/users/${id}/signature`, {
+      method: 'DELETE',
+    }),
+
+  deleteUserProfileImage: (id: number) =>
+    apiRequest<void>(`/auth/users/${id}/profile-image`, { method: 'DELETE' }),
+
+  getRoleMatrix: () => apiRequest<RoleResponsibility[]>('/auth/role-matrix'),
+
+
+    createPlant: (payload: { code: string; name: string; location?: string }) =>
+    apiRequest<Plant>('/master/plants', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  listRoles: () => apiRequest<RoleDefinition[]>('/auth/roles'),
+
+  createRole: (payload: {
+    code: string;
+    label?: string;
+    canInitiateEcr?: boolean;
+    canViewObsoleteDrawings?: boolean;
+    canCloseEcr?: boolean;
+    canManageUsers?: boolean;
+    canRejectOrReturnEcr?: boolean;
+  }) =>
+    apiRequest<RoleDefinition>('/auth/roles', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+
+
+      updatePlant: (id: number, payload: { name: string; location?: string }) =>
+    apiRequest<Plant>(`/master/plants/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  deletePlant: (id: number) =>
+    apiRequest<void>(`/master/plants/${id}`, { method: 'DELETE' }),
+
+  updateRole: (
+    code: string,
+    payload: {
+      label?: string;
+      canInitiateEcr: boolean;
+      canViewObsoleteDrawings: boolean;
+      canCloseEcr: boolean;
+      canManageUsers: boolean;
+      canRejectOrReturnEcr: boolean;
+    }
+  ) =>
+    apiRequest<RoleDefinition>(`/auth/roles/${encodeURIComponent(code)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  deleteRole: (code: string) =>
+    apiRequest<void>(`/auth/roles/${encodeURIComponent(code)}`, { method: 'DELETE' }),
+
+
+
+    listAllPlants: () => apiRequest<Plant[]>('/master/plants/all'),
+
+  setPlantStatus: (id: number, active: boolean) =>
+    apiRequest<Plant>(`/master/plants/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ active }),
+    }),
+
+  listAllRoles: () => apiRequest<RoleDefinition[]>('/auth/roles/all'),
+
+  setRoleStatus: (code: string, active: boolean) =>
+    apiRequest<RoleDefinition>(`/auth/roles/${encodeURIComponent(code)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ active }),
+    }),
+    
+  getKpis: (plantCode?: string) =>
+    apiRequest<DashboardKpis>(
+      `/analytics/kpis${plantCode ? `?plantCode=${encodeURIComponent(plantCode)}` : ''}`
+    ),
+
+  listPlants: () => apiRequest<Plant[]>('/master/plants'),
+  searchCustomers: (q = '') =>
+    apiRequest<Customer[]>(`/master/customers?q=${encodeURIComponent(q)}`),
+  searchParts: (q = '') =>
+    apiRequest<PartMaster[]>(`/master/parts?q=${encodeURIComponent(q)}`),
+  createPart: (payload: {
+    partNumber?: string;
+    drawingNumber: string;
+    partName: string;
+    customerId?: number;
+    plantId?: number;
+    currentRevision?: string;
+    developingPart: boolean;
+  }) =>
+    apiRequest<PartMaster>('/master/parts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  listChangeTypes: () => apiRequest<ChangeTypeMaster[]>('/master/change-types'),
+  addChangeType: (name: string) =>
+    apiRequest<ChangeTypeMaster>('/master/change-types', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    }),
+  listCustomChecklistOptions: (sectionCode?: string) =>
+    apiRequest<ChecklistCustomCatalog[]>(
+      `/master/checklist-custom-options${sectionCode ? `?sectionCode=${encodeURIComponent(sectionCode)}` : ''}`
+    ),
+  listSkillMatrix: (plantCode?: string) =>
+    apiRequest<SkillMatrixRecord[]>(
+      `/master/skill-matrix${plantCode ? `?plantCode=${encodeURIComponent(plantCode)}` : ''}`
+    ),
+
+  listEcrs: (filters: { status?: string; plantCode?: string; source?: string; q?: string } = {}) => {
+    const params = new URLSearchParams();
+    if (filters.status) params.append('status', filters.status);
+    if (filters.plantCode) params.append('plantCode', filters.plantCode);
+    if (filters.source) params.append('source', filters.source);
+    if (filters.q) params.append('q', filters.q);
+    const qs = params.toString();
+    return apiRequest<EcrRecord[]>(`/ecrs${qs ? `?${qs}` : ''}`);
+  },
+  getEcrBundle: (id: number) => apiRequest<EcrDetailBundle>(`/ecrs/${id}`),
+  createEcr: (payload: Record<string, unknown>) =>
+    apiRequest<EcrDetailBundle>('/ecrs', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateEcr: (id: number, payload: Record<string, unknown>) =>
+    apiRequest<EcrDetailBundle>(`/ecrs/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  transitionEcr: (
+    id: number,
+    payload: {
+      targetStatus: EcrStatus;
+      actualImplementationDate?: string;
+      closeDate?: string;
+      comments?: string;
+    }
+  ) =>
+    apiRequest<EcrDetailBundle>(`/ecrs/${id}/transition`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateChecklistItem: (
+    ecrId: number,
+    itemId: number,
+    payload: {
+      applicability: 'APPLICABLE' | 'NA';
+      itemLabel?: string;
+      championName?: string;
+      targetDate?: string;
+      initials?: string;
+      implementationDate?: string;
+      comments?: string;
+    }
+  ) =>
+    apiRequest<ChecklistItem>(`/ecrs/${ecrId}/checklist/items/${itemId}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  toggleChecklistSection: (ecrId: number, sectionCode: string, applicability: 'APPLICABLE' | 'NA') =>
+    apiRequest<ChecklistItem[]>(`/ecrs/${ecrId}/checklist/section`, {
+      method: 'PATCH',
+      body: JSON.stringify({ sectionCode, applicability }),
+    }),
+  updateComplianceDoc: (
+    ecrId: number,
+    docId: number,
+    payload: { applicable: boolean; notes?: string; fileName?: string }
+  ) =>
+    apiRequest<SecondaryComplianceDoc>(`/ecrs/${ecrId}/checklist/compliance-docs/${docId}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  toggleApprovalRequired: (ecrId: number, approvalId: number, required: boolean) =>
+    apiRequest<EcrApproval>(`/ecrs/${ecrId}/approvals/${approvalId}/required`, {
+      method: 'PATCH',
+      body: JSON.stringify({ required }),
+    }),
+  signApproval: (
+    ecrId: number,
+    approvalId: number,
+    payload: {
+      decision: 'APPROVED' | 'REJECTED' | 'NOT_APPLICABLE';
+      pinOrPassword?: string;
+      comments?: string;
+      ecrNumber: string;
+      recordSnapshot: string;
+    }
+  ) =>
+    apiRequest<EcrApproval>(`/ecrs/${ecrId}/approvals/${approvalId}/sign`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  addTrainingSignoff: (ecrId: number, payload: Record<string, unknown>) =>
+    apiRequest<TrainingSignoff>(`/ecrs/${ecrId}/training`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  recordEffectiveness: (
+    ecrId: number,
+    payload: { result: 'EFFECTIVE' | 'NOT_EFFECTIVE'; observations: string; reopenEcr: boolean }
+  ) =>
+    apiRequest<EffectivenessCheck>(`/ecrs/${ecrId}/effectiveness`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  listEffectivenessChecks: () => apiRequest<EffectivenessCheck[]>('/effectiveness-checks'),
+
+  listDrawings: (drawingNumber?: string) =>
+    apiRequest<ControlledDrawing[]>(
+      `/drawings${drawingNumber ? `?drawingNumber=${encodeURIComponent(drawingNumber)}` : ''}`
+    ),
+  listAlerts: (ecrId?: number) =>
+    apiRequest<EngineeringAlertLog[]>(
+      `/alerts${ecrId != null ? `?ecrId=${ecrId}` : ''}`
+    ),
+  publishDrawing: (payload: {
+    drawingNumber: string;
+    partNumber?: string;
+    partName: string;
+    revisionNo: string;
+    fileName: string;
+    changeSummary: string;
+    ecrId?: number;
+    sendEngineeringAlert: boolean;
+    alertRecipients?: string;
+  }) =>
+    apiRequest<ControlledDrawing>('/drawings/publish', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+    saveComparison: (
+    ecrId: number,
+    payload: {
+      drawingNumber: string;
+      partName: string;
+      oldRevision: string;
+      newRevision: string;
+      highlightSummary: string;
+      oldCalloutNotes?: string;
+      newCalloutNotes?: string;
+      oldRevisionImageUrl?: string;
+      newRevisionImageUrl?: string;
+      combinedComparisonImageUrl?: string;
+    }
+  ) =>
+    apiRequest<DrawingComparison>(`/ecrs/${ecrId}/comparisons`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  uploadAttachment: (ecrId: number, category: string, formData: FormData) =>
+    apiRequest<EcrAttachment>(`/ecrs/${ecrId}/attachments?category=${encodeURIComponent(category)}`, {
+      method: 'POST',
+      body: formData,
+    }),
+  attachmentDownloadUrl: (attachmentId: number) =>
+    `${API_BASE_URL}/attachments/${attachmentId}/download`,
+  
+
+  listNotifications: () =>
+    apiRequest<{ id: number; title: string; message: string; type: string; referenceId?: number; readFlag: boolean; createdAt: string }[]>('/notifications'),
+
+  markNotificationRead: (id: number) =>
+    apiRequest<void>(`/notifications/${id}/read`, { method: 'POST' }),
+
+  markAllNotificationsRead: () =>
+    apiRequest<void>('/notifications/read-all', { method: 'POST' }),
+
+  listForumGroups: () =>
+    apiRequest<{ id: number; name: string; description: string; ecrId?: number; ecrNumber?: string; systemGenerated: boolean; memberCount: number; lastMessageAt?: string }[]>('/forum/groups'),
+
+  listForumMessages: (groupId: number) =>
+    apiRequest<{ id: number; groupId: number; senderName: string; senderRole: string; content: string; createdAt: string }[]>(`/forum/groups/${groupId}/messages`),
+
+  sendForumMessage: (groupId: number, content: string) =>
+    apiRequest<{ id: number; groupId: number; senderName: string; senderRole: string; content: string; createdAt: string }>(`/forum/groups/${groupId}/messages`, {
+      method: 'POST',
+      body: JSON.stringify({ content }),
+    }),
+
+  getEcrReportPdfUrl: (ecrId: number) => `${API_BASE_URL}/reports/ecr/${ecrId}/pdf`,
+  getQmsSummaryPdfUrl: (plantCode?: string) =>
+    `${API_BASE_URL}/reports/qms-summary/pdf${plantCode ? `?plantCode=${encodeURIComponent(plantCode)}` : ''}`,
+};

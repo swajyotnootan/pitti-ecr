@@ -1,0 +1,364 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, Image, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  Award,
+  Bell,
+  ClipboardList,
+  FilePlus2,
+  FolderGit2,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Pencil,
+  Users,
+  X,
+} from 'lucide-react-native';
+import { useResponsive } from '@/hooks/useResponsive';
+import { useAuth } from '@/context/AuthContext';
+import { UserRole } from '@/types/qms';
+import { MyProfileModal } from '@/components/profile/MyProfileModal';
+import { qmsApi } from '@/services/qmsApi';
+
+const QMS_LOGO = require('../../../assets/QsutraQMS.png');
+
+export type NavRoute =
+  | 'dashboard'
+  | 'ecrs'
+  | 'new-ecr'
+  | 'ecr-detail'
+  | 'drawings'
+  | 'skill-matrix'
+  | 'forum'
+  | 'users';
+
+interface AppShellProps {
+  activeRoute: NavRoute;
+  onNavigate: (route: NavRoute) => void;
+  selectedPlant: string;
+  onSelectPlant: (plant: string) => void;
+  unreadNotifications?: number;
+  onOpenNotifications?: () => void;
+  children: React.ReactNode;
+}
+
+const ALL_ROLES: UserRole[] = [
+  'MARKETING', 'QUALITY', 'HOD_QA', 'ENGINEERING', 'ENGINEERING_MGR',
+  'PLANT_HEAD', 'PRODUCTION', 'PURCHASE', 'HSE', 'GM', 'SALES', 'ADMIN',
+];
+
+const NAV_ITEMS: {
+  key: NavRoute;
+  label: string;
+  shortLabel: string;
+  icon: typeof LayoutDashboard;
+  roles: UserRole[];
+}[] = [
+  { key: 'dashboard', label: 'Command Center', shortLabel: 'Home', icon: LayoutDashboard, roles: ALL_ROLES },
+  { key: 'ecrs', label: 'ECR Register', shortLabel: 'ECRs', icon: ClipboardList, roles: ALL_ROLES },
+  { key: 'new-ecr', label: 'Raise ECR', shortLabel: 'Raise', icon: FilePlus2, roles: ['MARKETING', 'SALES', 'QUALITY', 'HOD_QA', 'ENGINEERING', 'ENGINEERING_MGR', 'PRODUCTION', 'PLANT_HEAD', 'GM', 'ADMIN'] },
+  { key: 'drawings', label: 'Drawing Vault', shortLabel: 'Vault', icon: FolderGit2, roles: ['ENGINEERING', 'ENGINEERING_MGR', 'QUALITY', 'HOD_QA', 'PRODUCTION', 'PLANT_HEAD', 'GM', 'ADMIN'] },
+  { key: 'skill-matrix', label: 'Skill & Audit', shortLabel: 'Skills', icon: Award, roles: ['QUALITY', 'HOD_QA', 'PRODUCTION', 'HSE', 'PLANT_HEAD', 'GM', 'ADMIN'] },
+  { key: 'forum', label: 'Workflow Forum', shortLabel: 'Forum', icon: MessageSquare, roles: ALL_ROLES },
+  { key: 'users', label: 'Users & Flow', shortLabel: 'Users', icon: Users, roles: ['ADMIN', 'PLANT_HEAD', 'GM', 'HOD_QA'] },
+];
+
+const PLANTS = ['', 'KOTHUR', 'AURANGABAD', 'PUNE'];
+
+function QmsLogo({ size = 38 }: { size?: number }) {
+  return (
+    <View
+      style={{ width: size, height: size }}
+      className="overflow-hidden border rounded-xl border-slate-700"
+    >
+      <Image
+        source={QMS_LOGO}
+        style={{ width: size, height: size }}
+        resizeMode="cover"
+      />
+    </View>
+  );
+}
+
+export function AppShell({
+  activeRoute,
+  onNavigate,
+  selectedPlant,
+  onSelectPlant,
+  unreadNotifications = 0,
+  onOpenNotifications,
+  children,
+}: AppShellProps) {
+  const { isDesktop } = useResponsive();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const sidebarWidth = useRef(new Animated.Value(256)).current;
+
+  const auth = useAuth();
+  const { user, logout, canInitiateEcr } = auth;
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [avatarHovered, setAvatarHovered] = useState(false);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    qmsApi
+      .getMyProfile()
+      .then((p) => (auth as any).updateCurrentUser?.(p))
+      .catch(() => {});
+  }, [user?.id]);
+
+  const initials = (user?.fullName || 'U')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || '')
+    .join('');
+
+  useEffect(() => {
+    Animated.timing(sidebarWidth, {
+      toValue: collapsed ? 78 : 256,
+      duration: 240,
+      useNativeDriver: false,
+    }).start();
+  }, [collapsed, sidebarWidth]);
+
+  const visibleNav = NAV_ITEMS.filter((item) => {
+    if (item.key === 'new-ecr' && !canInitiateEcr) return false;
+    if (!user?.role) return true;
+    return item.roles.includes(user.role);
+  });
+
+  const renderSidebarContent = (onCloseDrawer?: () => void, isCollapsed = false) => (
+    <View className="justify-between flex-1 px-3 py-5 bg-slate-950">
+      <View>
+        <View className={`flex-row items-center ${isCollapsed ? 'justify-center' : 'justify-between px-1.5'} mb-7`}>
+          <View className="flex-row items-center gap-3">
+            <QmsLogo size={38} />
+            {!isCollapsed && (
+              <View>
+                <Text className="text-base font-bold tracking-tight text-white">PITTI QMS</Text>
+                <Text className="text-sky-300 text-[11px] font-medium">MSMFT:F:1602 • REV 01</Text>
+              </View>
+            )}
+          </View>
+          {onCloseDrawer ? (
+            <Pressable onPress={onCloseDrawer} className="p-1.5 rounded-lg bg-slate-800">
+              <X size={18} color="#CBD5E1" />
+            </Pressable>
+          ) : null}
+        </View>
+
+        <View className="gap-1.5">
+          {visibleNav.map((item) => {
+            const Icon = item.icon;
+            const active =
+              activeRoute === item.key ||
+              (activeRoute === 'ecr-detail' && item.key === 'ecrs');
+            return (
+              <Pressable
+                key={item.key}
+                onPress={() => {
+                  onNavigate(item.key);
+                  onCloseDrawer?.();
+                }}
+                className={`flex-row items-center ${isCollapsed ? 'justify-center px-2' : 'gap-3 px-3.5'} py-3 rounded-xl ${
+                  active ? 'bg-blue-600' : 'bg-transparent hover:bg-slate-900'
+                }`}
+              >
+                <Icon size={18} color={active ? '#FFFFFF' : '#94A3B8'} />
+                {!isCollapsed && (
+                  <Text className={`text-sm font-semibold ${active ? 'text-white' : 'text-slate-300'}`}>
+                    {item.label}
+                  </Text>
+                )}
+              </Pressable>
+            );
+          })}
+        </View>
+      </View>
+
+      <View className="border-t border-slate-800 pt-4 px-1.5">
+        <View className={`flex-row items-center ${isCollapsed ? 'justify-center' : 'gap-3'} mb-3`}>
+          {/* Profile Photo on Left + Edit Badge + Hover Tooltip */}
+          <View className="relative" style={{ zIndex: avatarHovered ? 50 : 1 }}>
+            <Pressable
+              accessibilityLabel="Edit My Profile & Signature"
+              onPress={() => {
+                setProfileModalOpen(true);
+                onCloseDrawer?.();
+              }}
+              onHoverIn={() => setAvatarHovered(true)}
+              onHoverOut={() => setAvatarHovered(false)}
+              className="items-center justify-center overflow-visible border w-11 h-11 rounded-xl bg-slate-800 border-slate-700"
+            >
+              <View className="items-center justify-center overflow-hidden w-11 h-11 rounded-xl">
+                {user?.profileImage ? (
+                  <Image
+                    source={{ uri: user.profileImage }}
+                    style={{ width: 44, height: 44 }}
+                    resizeMode="cover"
+                  />
+                ) : (
+                  <Text className="text-xs font-bold text-sky-300">{initials}</Text>
+                )}
+              </View>
+              <View className="absolute items-center justify-center w-5 h-5 bg-blue-600 border-2 rounded-full -bottom-1 -right-1 border-slate-950">
+                <Pencil size={10} color="#FFFFFF" />
+              </View>
+            </Pressable>
+
+            {avatarHovered && (
+              <View
+                pointerEvents="none"
+                className="absolute left-0 bottom-full mb-2 px-2.5 py-1 rounded-md bg-slate-800 border border-slate-700 shadow-lg"
+                style={{ zIndex: 100 }}
+              >
+                <Text className="text-[10px] font-semibold text-white whitespace-nowrap" numberOfLines={1}>
+                  Edit Profile & Signature
+                </Text>
+              </View>
+            )}
+          </View>
+
+          {!isCollapsed && (
+            <View className="flex-1 min-w-0">
+              <Text className="text-sm font-semibold text-white" numberOfLines={1}>
+                {user?.fullName}
+              </Text>
+              <Text className="text-sky-400 text-xs mt-0.5" numberOfLines={1}>
+                {user?.role} • {user?.plantCode}
+              </Text>
+            </View>
+          )}
+        </View>
+
+        <Pressable
+          onPress={logout}
+          className={`flex-row items-center ${isCollapsed ? 'justify-center' : 'gap-2'} py-2 px-3 rounded-lg bg-slate-900 border border-slate-800`}
+        >
+          <LogOut size={15} color="#60A5FA" />
+          {!isCollapsed && <Text className="text-xs font-semibold text-sky-300">Sign Out</Text>}
+        </Pressable>
+      </View>
+    </View>
+  );
+
+  return (
+    <SafeAreaView className="flex-1 bg-slate-50">
+      <View className="flex-row flex-1">
+        {isDesktop && (
+          <Animated.View style={{ width: sidebarWidth }} className="overflow-hidden border-r border-slate-800">
+            {renderSidebarContent(undefined, collapsed)}
+          </Animated.View>
+        )}
+
+        <View className="flex-1">
+          <View className="flex-row items-center justify-between gap-2 px-4 py-3 bg-white border-b border-slate-200 md:px-6">
+            <View className="flex-row items-center gap-2.5">
+              {isDesktop ? (
+                <Pressable
+                  onPress={() => setCollapsed((c) => !c)}
+                  className="items-center justify-center border w-9 h-9 rounded-xl bg-slate-100 border-slate-200"
+                >
+                  {collapsed ? <PanelLeftOpen size={18} color="#1E293B" /> : <PanelLeftClose size={18} color="#1E293B" />}
+                </Pressable>
+              ) : (
+                <Pressable
+                  onPress={() => setDrawerOpen(true)}
+                  className="items-center justify-center w-9 h-9 rounded-xl bg-slate-950"
+                >
+                  <Menu size={18} color="#FFFFFF" />
+                </Pressable>
+              )}
+              <View>
+                <Text className="text-base font-bold text-slate-900">Pitti Engineering Limited</Text>
+                <Text className="text-xs text-slate-500">
+                  {user?.fullName} ({user?.role}) • ECR Control
+                </Text>
+              </View>
+            </View>
+
+            <View className="flex-row items-center gap-2">
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View className="flex-row items-center gap-1.5">
+                  {PLANTS.map((p) => {
+                    const active = selectedPlant === p;
+                    return (
+                      <Pressable
+                        key={p || 'ALL'}
+                        onPress={() => onSelectPlant(p)}
+                        className={`px-3 py-1.5 rounded-full border ${
+                          active ? 'bg-blue-600 border-blue-600' : 'bg-slate-50 border-slate-200'
+                        }`}
+                      >
+                        <Text className={`text-xs font-semibold ${active ? 'text-white' : 'text-slate-600'}`}>
+                          {p || 'All Plants'}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </ScrollView>
+
+              <Pressable
+                onPress={onOpenNotifications}
+                className="relative items-center justify-center ml-1 border w-9 h-9 rounded-xl bg-sky-50 border-sky-200"
+              >
+                <Bell size={17} color="#2563EB" />
+                {unreadNotifications > 0 && (
+                  <View className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-blue-600 items-center justify-center">
+                    <Text className="text-white text-[10px] font-bold">
+                      {unreadNotifications > 99 ? '99+' : unreadNotifications}
+                    </Text>
+                  </View>
+                )}
+              </Pressable>
+
+              {!isDesktop && (
+                <Pressable onPress={logout} className="p-2 ml-1 rounded-lg bg-slate-100">
+                  <LogOut size={16} color="#2563EB" />
+                </Pressable>
+              )}
+            </View>
+          </View>
+
+          <View className="flex-1">{children}</View>
+
+          {!isDesktop && (
+            <View className="flex-row justify-around px-1 py-2 bg-white border-t border-slate-200">
+              {visibleNav.slice(0, 5).map((item) => {
+                const Icon = item.icon;
+                const active =
+                  activeRoute === item.key ||
+                  (activeRoute === 'ecr-detail' && item.key === 'ecrs');
+                return (
+                  <Pressable key={item.key} onPress={() => onNavigate(item.key)} className="items-center px-2 py-1">
+                    <Icon size={19} color={active ? '#2563EB' : '#64748B'} />
+                    <Text className={`text-[10px] font-semibold mt-1 ${active ? 'text-blue-600' : 'text-slate-500'}`}>
+                      {item.shortLabel}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+        </View>
+      </View>
+
+      <Modal visible={drawerOpen} transparent animationType="fade" onRequestClose={() => setDrawerOpen(false)}>
+        <View className="flex-row flex-1 bg-black/50">
+          <View className="h-full w-72">{renderSidebarContent(() => setDrawerOpen(false), false)}</View>
+          <Pressable className="flex-1" onPress={() => setDrawerOpen(false)} />
+        </View>
+      </Modal>
+
+      <MyProfileModal
+        visible={profileModalOpen}
+        onClose={() => setProfileModalOpen(false)}
+      />
+    </SafeAreaView>
+  );
+}
