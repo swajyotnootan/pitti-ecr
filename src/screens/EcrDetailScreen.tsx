@@ -1925,6 +1925,7 @@ export function EcrDetailScreen({
         {/* FORM 4 — REV COMPARISON & ATTACHMENTS */}
         {tab === 'docs' && (
           <View className="gap-4">
+                <DrawingPanel drawings={bundle.drawings || []} />
             <RevComparisonView
               ecrId={r.id}
               drawingNumber={r.drawingNumber || ''}

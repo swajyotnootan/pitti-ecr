@@ -406,6 +406,8 @@ export const qmsApi = {
     apiRequest<ControlledDrawing[]>(
       `/drawings${drawingNumber ? `?drawingNumber=${encodeURIComponent(drawingNumber)}` : ''}`
     ),
+      listDrawingsForEcr: (ecrId: number) =>
+    apiRequest<ControlledDrawing[]>(`/ecrs/${ecrId}/drawings`),
   listAlerts: (ecrId?: number) =>
     apiRequest<EngineeringAlertLog[]>(
       `/alerts${ecrId != null ? `?ecrId=${ecrId}` : ''}`

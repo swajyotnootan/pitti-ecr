@@ -1,14 +1,71 @@
 import { SchematicBuilder } from '@/components/ecr/SchematicBuilder';
 import React, { useEffect, useState } from 'react';
-import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import {
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import Animated, { FadeInRight } from 'react-native-reanimated';
-import { AlertTriangle, Check, Plus, Search } from 'lucide-react-native';
-import { ChangeTypeMaster, Customer, PartMaster, Plant } from '@/types/qms';
+import * as DocumentPicker from 'expo-document-picker';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Building2,
+  Calendar,
+  Check,
+  ChevronDown,
+  FileUp,
+  Lock,
+  Pencil,
+  Plus,
+  Power,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  X,
+} from 'lucide-react-native';
+import { ChangeTypeMaster, ControlledDrawing, Customer, PartMaster, Plant } from '@/types/qms';
 import { qmsApi } from '@/services/qmsApi';
 import { useToast } from '@/context/ToastContext';
 import { useAuth } from '@/context/AuthContext';
+import {
+  DatePickerField,
+  formatDisplayDate,
+  getLocalTodayIso,
+} from '@/components/ui/DatePickerField';
 
-export function NewEcrWizardScreen({ selectedPlant = '', onCreated }: NewEcrWizardScreenProps) {
+type DrawingAsset = {
+  uri: string;
+  name: string;
+  mimeType: string;
+  file?: any;
+};
+
+interface NewEcrWizardScreenProps {
+  selectedPlant?: string;
+  onCreated: (ecrId: number) => void;
+  onPlantsChanged?: (cb: () => void) => () => void;
+}
+
+function bumpRevision(rev: string): string {
+  // "REV-05" → "REV-06"; if not parseable, keep the same value
+  const m = rev?.match(/^(.*?)(\d+)$/);
+  if (!m) return rev || 'REV-01';
+  const [, prefix, num] = m;
+  const next = String(parseInt(num, 10) + 1).padStart(num.length, '0');
+  return `${prefix}${next}`;
+}
+
+export function NewEcrWizardScreen({
+  selectedPlant = '',
+  onCreated,
+  onPlantsChanged,
+}: NewEcrWizardScreenProps) {
   const { user } = useAuth();
   const { showToast } = useToast();
 
@@ -56,15 +113,16 @@ export function NewEcrWizardScreen({ selectedPlant = '', onCreated }: NewEcrWiza
   const [effectOthers, setEffectOthers] = useState('');
 
   const [costApplicable, setCostApplicable] = useState(false);
-    const [costRework, setCostRework] = useState('');
+  const [costRework, setCostRework] = useState('');
   const [costScrap, setCostScrap] = useState('');
   const [costRaw, setCostRaw] = useState('');
   const [costTooling, setCostTooling] = useState('');
   const [costRecert, setCostRecert] = useState('');
   const [costOther, setCostOther] = useState('');
   const [submitting, setSubmitting] = useState(false);
-const [changeTypeDropdownOpen, setChangeTypeDropdownOpen] = useState(false);
-const [causeModalOpen, setCauseModalOpen] = useState(false);
+
+  const [changeTypeDropdownOpen, setChangeTypeDropdownOpen] = useState(false);
+  const [causeModalOpen, setCauseModalOpen] = useState(false);
   const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [editingCustomerId, setEditingCustomerId] = useState<number | null>(null);
@@ -73,18 +131,39 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
   const [custEmail, setCustEmail] = useState('');
   const [custPortal, setCustPortal] = useState('');
   const [savingCustomer, setSavingCustomer] = useState(false);
-
   const [nextEcrNumber, setNextEcrNumber] = useState('');
 
+  const [vaultDrawings, setVaultDrawings] = useState<ControlledDrawing[]>([]);
+const [vaultLoading, setVaultLoading] = useState(false);
 
+const loadVault = async () => {
+  setVaultLoading(true);
+  try {
+    const list = await qmsApi.listDrawings();   // existing method
+    // Only active ones, sorted by drawingNumber
+    const active = list
+      .filter((d) => d.status === 'ACTIVE')
+      .sort((a, b) => a.drawingNumber.localeCompare(b.drawingNumber));
+    setVaultDrawings(active);
+  } catch (e: any) {
+    showToast(e.message || 'Failed to load Drawing Vault', 'error');
+  } finally {
+    setVaultLoading(false);
+  }
+};
+
+useEffect(() => { loadVault(); }, []);
+
+  // Fetch next ECR number
   useEffect(() => {
-  qmsApi
-    .getNextEcrNumber(issueDate)
-    .then(setNextEcrNumber)
-    .catch(() => setNextEcrNumber(`${issueDate.slice(0, 4)}-NNN`));
-}, [issueDate]);
+    qmsApi
+      .getNextEcrNumber(issueDate)
+      .then(setNextEcrNumber)
+      .catch(() => setNextEcrNumber(`${issueDate.slice(0, 4)}-NNN`));
+  }, [issueDate]);
 
-    useEffect(() => {
+  // Initial load
+  useEffect(() => {
     Promise.all([
       qmsApi.listPlants().catch(() => []),
       qmsApi.listAllCustomers().catch(() => qmsApi.searchCustomers('').catch(() => [])),
@@ -101,12 +180,16 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
       setParts(pt);
       setChangeTypes(ct);
     });
-    return onPlantsChanged(() => {
-      qmsApi.listPlants().then(setPlants).catch(() => {});
-    });
+
+    if (onPlantsChanged) {
+      return onPlantsChanged(() => {
+        qmsApi.listPlants().then(setPlants).catch(() => {});
+      });
+    }
+    return undefined;
   }, []);
 
-  // Sync form plant strictly with navbar plant selection when one is chosen
+  // Sync form plant with navbar selection
   useEffect(() => {
     setPlantDropdownOpen(false);
     if (!plants.length) {
@@ -134,7 +217,6 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
   const visiblePlants = selectedPlant
     ? plants.filter((p) => p.code === selectedPlant)
     : plants;
-
   const activePlantObj = visiblePlants.find((p) => p.code === plantCode) || visiblePlants[0];
   const activeCustomerObj = customers.find((c) => c.id === customerId);
 
@@ -144,23 +226,23 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
     setParts(res);
   };
 
-
   const handleAddCause = async () => {
-  if (!newCauseName.trim()) {
-    showToast('Change cause name is required', 'error');
-    return;
-  }
-  try {
-    const created = await qmsApi.addChangeType(newCauseName.trim());
-    setChangeTypes((prev) => [...prev, created]);
-    setSelectedTypeIds((prev) => [...prev, created.id]);
-    setNewCauseName('');
-    setCauseModalOpen(false);
-    showToast('New change cause registered', 'success');
-  } catch (e: any) {
-    showToast(e.message, 'error');
-  }
-};
+    if (!newCauseName.trim()) {
+      showToast('Change cause name is required', 'error');
+      return;
+    }
+    try {
+      const created = await qmsApi.addChangeType(newCauseName.trim());
+      setChangeTypes((prev) => [...prev, created]);
+      setSelectedTypeIds((prev) => [...prev, created.id]);
+      setNewCauseName('');
+      setCauseModalOpen(false);
+      showToast('New change cause registered', 'success');
+    } catch (e: any) {
+      showToast(e.message, 'error');
+    }
+  };
+
   const selectPart = (p: PartMaster) => {
     setPartId(p.id);
     setPartNumber(p.partNumber || '');
@@ -170,7 +252,9 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
   };
 
   const toggleChangeType = (id: number) => {
-    setSelectedTypeIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    setSelectedTypeIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
   };
 
   const retrospective = !!targetDate && !!issueDate && targetDate < issueDate;
@@ -182,6 +266,37 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
       )
     : 0;
 
+  // ── Drawing attach (from HEAD) ──
+  const pickDrawing = async () => {
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({
+        type: ['application/pdf', 'image/png', 'image/jpeg'],
+        copyToCacheDirectory: true,
+      });
+      if (picked.canceled || !picked.assets?.length) return;
+      const asset = picked.assets[0];
+      setDrawingAsset({
+        uri: asset.uri,
+        name: asset.name,
+        mimeType: asset.mimeType || 'application/pdf',
+        file: (asset as any).file,
+      });
+    } catch (e: any) {
+      showToast(e.message, 'error');
+    }
+  };
+
+  const drawingFormData = (asset: DrawingAsset) => {
+    const form = new FormData();
+    if (Platform.OS === 'web' && asset.file) {
+      form.append('file', asset.file);
+    } else {
+      form.append('file', { uri: asset.uri, name: asset.name, type: asset.mimeType } as any);
+    }
+    return form;
+  };
+
+  // ── Customer modals (from f085962) ──
   const openAddCustomerModal = () => {
     setEditingCustomerId(null);
     setCustCode('');
@@ -254,35 +369,6 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
     }
   };
 
-    const pickDrawing = async () => {
-    try {
-      const picked = await DocumentPicker.getDocumentAsync({
-        type: ['application/pdf', 'image/png', 'image/jpeg'],
-        copyToCacheDirectory: true,
-      });
-      if (picked.canceled || !picked.assets?.length) return;
-      const asset = picked.assets[0];
-      setDrawingAsset({
-        uri: asset.uri,
-        name: asset.name,
-        mimeType: asset.mimeType || 'application/pdf',
-        file: (asset as any).file,
-      });
-    } catch (e: any) {
-      showToast(e.message, 'error');
-    }
-  };
-
-  const drawingFormData = (asset: DrawingAsset) => {
-    const form = new FormData();
-    if (Platform.OS === 'web' && asset.file) {
-      form.append('file', asset.file);
-    } else {
-      form.append('file', { uri: asset.uri, name: asset.name, type: asset.mimeType } as any);
-    }
-    return form;
-  };
-
   const handleSubmit = async () => {
     if (!partName.trim() || !changeDescription.trim()) {
       showToast('Part Name and Change Description are required', 'error');
@@ -339,13 +425,14 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
             drawingFormData(drawingAsset),
             proposedRevision.trim() || undefined
           );
-       } catch (e: any) {
+        } catch (e: any) {
           showToast(
             `ECR ${bundle.record.ecrNumber} created, but the drawing did not attach: ${e.message}`,
             'error'
           );
         }
       }
+
       showToast(`ECR ${bundle.record.ecrNumber} created`, 'success');
       onCreated(bundle.record.id);
     } catch (e: any) {
@@ -401,8 +488,7 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
         </View>
 
         {/* STEP 1 */}
-
-                {step === 1 && (
+        {step === 1 && (
           <Animated.View
             entering={FadeInRight.duration(220)}
             className="bg-white border shadow-sm rounded-2xl border-slate-200"
@@ -424,52 +510,51 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
             </View>
 
             <View className="gap-4 p-6">
+              {/* Read-Only Header Fields */}
+              <View className="flex-row flex-wrap gap-4 pb-4 border-b border-slate-100">
+                <View className="flex-1 min-w-[230px]">
+                  <View className="flex-row items-center justify-between h-6 mb-1.5">
+                    <Text className="text-xs font-semibold text-slate-700">ECR</Text>
+                    <View className="flex-row items-center gap-1 px-2 py-0.5 rounded bg-slate-100 border border-slate-200">
+                      <Lock size={10} color="#475569" />
+                      <Text className="text-[10px] font-semibold text-slate-600">
+                        Auto-Generated
+                      </Text>
+                    </View>
+                  </View>
+                  <View className="flex-row items-center justify-between bg-slate-50 border border-slate-300 rounded-lg px-3.5 h-[40px]">
+                    <Text className="font-mono text-sm font-bold text-slate-900">
+                      {nextEcrNumber || `${issueDate.slice(0, 4)}-...`}
+                    </Text>
+                    <Text className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      Read Only
+                    </Text>
+                  </View>
+                </View>
 
-                         {/* Read-Only Document Header Fields (ECR # & Issue Date — matching MSMFT:F:1602) */}
-           <View className="flex-row flex-wrap gap-4 pb-4 border-b border-slate-100">
-             <View className="flex-1 min-w-[230px]">
-               <View className="flex-row items-center justify-between h-6 mb-1.5">
-                 <Text className="text-xs font-semibold text-slate-700">ECR</Text>
-                 <View className="flex-row items-center gap-1 px-2 py-0.5 rounded bg-slate-100 border border-slate-200">
-                   <Lock size={10} color="#475569" />
-                   <Text className="text-[10px] font-semibold text-slate-600">
-                     Auto-Generated
-                   </Text>
-                 </View>
-               </View>
-               <View className="flex-row items-center justify-between bg-slate-50 border border-slate-300 rounded-lg px-3.5 h-[40px]">
-                 <Text className="font-mono text-sm font-bold text-slate-900">
-                   {nextEcrNumber || `${issueDate.slice(0, 4)}-...`}
-                 </Text>
-                 <Text className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                   Read Only
-                 </Text>
-               </View>
-             </View>
+                <View className="flex-1 min-w-[280px]">
+                  <View className="flex-row items-center justify-between h-6 mb-1.5">
+                    <Text className="text-xs font-semibold text-slate-700">Issue Date</Text>
+                    <View className="flex-row items-center gap-1 px-2 py-0.5 rounded bg-slate-100 border border-slate-200">
+                      <Lock size={10} color="#475569" />
+                      <Text className="text-[10px] font-semibold text-slate-600">
+                        Read Only
+                      </Text>
+                    </View>
+                  </View>
+                  <View className="flex-row items-center justify-between bg-slate-50 border border-slate-300 rounded-lg px-3.5 h-[40px]">
+                    <View className="flex-row items-center gap-2">
+                      <Calendar size={14} color="#64748B" />
+                      <Text className="text-sm font-semibold text-slate-800">
+                        {formatDisplayDate(issueDate)}
+                      </Text>
+                    </View>
+                    <Text className="text-[11px] font-mono text-slate-400">{issueDate}</Text>
+                  </View>
+                </View>
+              </View>
 
-             <View className="flex-1 min-w-[280px]">
-               <View className="flex-row items-center justify-between h-6 mb-1.5">
-                 <Text className="text-xs font-semibold text-slate-700">Issue Date</Text>
-                 <View className="flex-row items-center gap-1 px-2 py-0.5 rounded bg-slate-100 border border-slate-200">
-                   <Lock size={10} color="#475569" />
-                   <Text className="text-[10px] font-semibold text-slate-600">
-                     Read Only
-                   </Text>
-                 </View>
-               </View>
-               <View className="flex-row items-center justify-between bg-slate-50 border border-slate-300 rounded-lg px-3.5 h-[40px]">
-                 <View className="flex-row items-center gap-2">
-                   <Calendar size={14} color="#64748B" />
-                   <Text className="text-sm font-semibold text-slate-800">
-                     {formatDisplayDate(issueDate)}
-                   </Text>
-                 </View>
-                 <Text className="text-[11px] font-mono text-slate-400">{issueDate}</Text>
-               </View>
-             </View>
-           </View>
-           
-              {/* Row 1: Change Source & Intake Route */}
+              {/* Row 1: Change Source + Intake Route */}
               <View className="flex-row flex-wrap gap-4">
                 <View className="flex-1 min-w-[230px]">
                   <View className="flex-row items-center justify-between h-6 mb-1.5">
@@ -535,12 +620,12 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
                 </View>
               </View>
 
-                            {/* Row 2: Plant & Customer (Floating Overlay Dropdowns) */}
+              {/* Row 2: Plant + Customer dropdowns */}
               <View
                 className="flex-row flex-wrap items-start gap-4"
                 style={{ zIndex: plantDropdownOpen || customerDropdownOpen ? 50 : 10 }}
               >
-                {/* Plant Field */}
+                {/* Plant */}
                 <View
                   className="flex-1 min-w-[230px]"
                   style={{ zIndex: plantDropdownOpen ? 60 : 10 }}
@@ -604,7 +689,7 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
                       {plantDropdownOpen && (
                         <View
                           className="bg-white border shadow-2xl border-slate-200 rounded-xl"
-                          style={{ position: 'absolute', top: 44, left: 0, right: 0, zIndex: 100, elevation: 12 }}
+                          style={{ position: 'absolute', top: 44, left: 0, right: 0, zIndex: 100 }}
                         >
                           <ScrollView nestedScrollEnabled style={{ maxHeight: 210 }}>
                             {visiblePlants.map((p, idx) => {
@@ -618,7 +703,9 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
                                     setPlantDropdownOpen(false);
                                   }}
                                   className={`px-3 py-2 flex-row items-center justify-between ${
-                                    idx < visiblePlants.length - 1 ? 'border-b border-slate-100' : ''
+                                    idx < visiblePlants.length - 1
+                                      ? 'border-b border-slate-100'
+                                      : ''
                                   } ${active ? 'bg-blue-50/70' : 'bg-white hover:bg-slate-50'}`}
                                 >
                                   <View className="flex-row items-center flex-1 gap-2 pr-2">
@@ -627,7 +714,10 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
                                         {p.code}
                                       </Text>
                                     </View>
-                                    <Text className="flex-1 text-xs font-medium text-slate-700" numberOfLines={1}>
+                                    <Text
+                                      className="flex-1 text-xs font-medium text-slate-700"
+                                      numberOfLines={1}
+                                    >
                                       {p.name}
                                     </Text>
                                   </View>
@@ -642,7 +732,7 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
                   )}
                 </View>
 
-                {/* Customer Dropdown + Add / Edit / Active-Deactivate */}
+                {/* Customer */}
                 {changeSource === 'CUSTOMER' && (
                   <View
                     className="flex-1 min-w-[280px]"
@@ -690,7 +780,7 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
                       {customerDropdownOpen && (
                         <View
                           className="bg-white border shadow-2xl border-slate-200 rounded-xl"
-                          style={{ position: 'absolute', top: 44, left: 0, right: 0, zIndex: 100, elevation: 12 }}
+                          style={{ position: 'absolute', top: 44, left: 0, right: 0, zIndex: 100 }}
                         >
                           <ScrollView nestedScrollEnabled style={{ maxHeight: 240 }}>
                             {customers.length === 0 ? (
@@ -706,7 +796,10 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
                                     key={c.id}
                                     onPress={() => {
                                       if (!isActive) {
-                                        showToast(`Customer "${c.name}" is inactive. Activate it first.`, 'error');
+                                        showToast(
+                                          `Customer "${c.name}" is inactive. Activate it first.`,
+                                          'error'
+                                        );
                                         return;
                                       }
                                       setCustomerId(c.id);
@@ -714,7 +807,9 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
                                       setCustomerDropdownOpen(false);
                                     }}
                                     className={`px-3 py-2 flex-row items-center justify-between ${
-                                      idx < customers.length - 1 ? 'border-b border-slate-100' : ''
+                                      idx < customers.length - 1
+                                        ? 'border-b border-slate-100'
+                                        : ''
                                     } ${
                                       !isActive
                                         ? 'bg-slate-50 opacity-75'
@@ -732,7 +827,10 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
                                       >
                                         {c.name}
                                       </Text>
-                                      <Text className="text-[10px] text-slate-400" numberOfLines={1}>
+                                      <Text
+                                        className="text-[10px] text-slate-400"
+                                        numberOfLines={1}
+                                      >
                                         {c.code}
                                         {c.portalName ? ` • ${c.portalName}` : ''}
                                       </Text>
@@ -776,7 +874,10 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
                                             : 'bg-emerald-50 border-emerald-300'
                                         }`}
                                       >
-                                        <Power size={11} color={isActive ? '#B45309' : '#047857'} />
+                                        <Power
+                                          size={11}
+                                          color={isActive ? '#B45309' : '#047857'}
+                                        />
                                       </Pressable>
                                     </View>
                                   </Pressable>
@@ -843,20 +944,170 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
                 </ScrollView>
               </View>
 
-          <View className="flex-row flex-wrap gap-3">
-            <View className="flex-1 min-w-[180px]">
-              <Text className="text-xs font-semibold text-slate-600 mb-1">Part Name *</Text>
-              <TextInput value={partName} onChangeText={setPartName} placeholder="e.g. Exciter Stator Frame" className="border border-slate-300 rounded-xl px-3 py-2.5 text-sm" />
-            </View>
-            <View className="flex-1 min-w-[150px]">
-              <Text className="text-xs font-semibold text-slate-600 mb-1">Drawing Number</Text>
-              <TextInput value={drawingNumber} onChangeText={setDrawingNumber} placeholder="e.g. 3337028" className="border border-slate-300 rounded-xl px-3 py-2.5 text-sm" />
-            </View>
-            <View className="flex-1 min-w-[150px]">
-              <Text className="text-xs font-semibold text-slate-600 mb-1">Part Number (Optional)</Text>
-              <TextInput value={partNumber} onChangeText={setPartNumber} placeholder="e.g. PEL-ESF-3337028" className="border border-slate-300 rounded-xl px-3 py-2.5 text-sm" />
-            </View>
-          </View>
+              {/* ──────── Pick from Drawing Vault ──────── */}
+<View className="pt-4 border-t border-slate-100">
+  <View className="flex-row items-center justify-between mb-1.5">
+    <View>
+      <Text className="text-xs font-semibold text-slate-700">
+        Or pick from Drawing Vault (Rule G1)
+      </Text>
+      <Text className="text-[10px] font-medium text-slate-400">
+        Latest ACTIVE revisions published by Engineering
+      </Text>
+    </View>
+    <Pressable
+      onPress={loadVault}
+      className="flex-row items-center gap-1 px-2 py-0.5 rounded bg-slate-100 border border-slate-200"
+    >
+      <RefreshCw size={11} color="#475569" />
+      <Text className="text-[10px] font-bold text-slate-700">Refresh</Text>
+    </Pressable>
+  </View>
+
+  {vaultLoading ? (
+    <Text className="text-[11px] text-slate-400 py-2">Loading vault drawings…</Text>
+  ) : vaultDrawings.length === 0 ? (
+    <Text className="text-[11px] text-slate-400 py-2">
+      No active drawings in the vault yet. Engineering must publish a revision first.
+    </Text>
+  ) : (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+      <View className="flex-row gap-2.5 pb-1">
+        {vaultDrawings.map((d) => {
+          const isPicked = drawingNumber === d.drawingNumber;
+          return (
+            <Pressable
+              key={d.id}
+              onPress={() => {
+                setDrawingNumber(d.drawingNumber);
+                setPartName(d.partName);
+                if (d.partNumber) setPartNumber(d.partNumber);
+                setProposedRevision(bumpRevision(d.revisionNo));
+                showToast(`Picked ${d.drawingNumber} ${d.revisionNo} from vault`, 'success');
+              }}
+              className={`px-3.5 py-2.5 rounded-lg border min-w-[220px] ${
+                isPicked
+                  ? 'bg-emerald-50 border-emerald-500 shadow-sm'
+                  : 'bg-white border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              <Text
+                className={`text-xs font-bold ${
+                  isPicked ? 'text-emerald-900' : 'text-slate-900'
+                }`}
+              >
+                {d.drawingNumber}
+              </Text>
+              <Text className="text-[11px] text-slate-500 mt-0.5">
+                {d.partName} • {d.revisionNo} • {d.fileName}
+              </Text>
+              {d.changeSummary ? (
+                <Text className="text-[10px] text-slate-500 mt-1" numberOfLines={2}>
+                  {d.changeSummary}
+                </Text>
+              ) : null}
+            </Pressable>
+          );
+        })}
+      </View>
+    </ScrollView>
+  )}
+</View>
+
+              {/* Part Fields */}
+              <View className="flex-row flex-wrap gap-4">
+                <View className="flex-1 min-w-[200px]">
+                  <Text className="text-xs font-semibold text-slate-700 mb-1.5">
+                    Part Name <Text className="text-red-600">*</Text>
+                  </Text>
+                  <TextInput
+                    value={partName}
+                    onChangeText={setPartName}
+                    placeholder="e.g. Exciter Stator Frame"
+                    placeholderTextColor="#94A3B8"
+                    className="bg-white border border-slate-300 rounded-lg px-3.5 h-[40px] text-sm text-slate-900"
+                  />
+                </View>
+                <View className="flex-1 min-w-[160px]">
+                  <Text className="text-xs font-semibold text-slate-700 mb-1.5">
+                    Drawing Number
+                  </Text>
+                  <TextInput
+                    value={drawingNumber}
+                    onChangeText={setDrawingNumber}
+                    placeholder="e.g. 3337028"
+                    placeholderTextColor="#94A3B8"
+                    className="bg-white border border-slate-300 rounded-lg px-3.5 h-[40px] text-sm text-slate-900"
+                  />
+                </View>
+                <View className="flex-1 min-w-[160px]">
+                  <Text className="text-xs font-semibold text-slate-700 mb-1.5">
+                    Part Number <Text className="font-normal text-slate-400">(Optional)</Text>
+                  </Text>
+                  <TextInput
+                    value={partNumber}
+                    onChangeText={setPartNumber}
+                    placeholder="e.g. PEL-ESF-3337028"
+                    placeholderTextColor="#94A3B8"
+                    className="bg-white border border-slate-300 rounded-lg px-3.5 h-[40px] text-sm text-slate-900"
+                  />
+                </View>
+              </View>
+
+              {/* Drawing attach — KEPT from HEAD */}
+              <View className="border-t border-slate-100 pt-3 gap-2.5">
+                <View className="flex-row items-center justify-between">
+                  <View className="flex-1 pr-3">
+                    <Text className="text-xs font-bold text-slate-900">
+                      Drawing (optional — Rule G2)
+                    </Text>
+                    <Text className="text-[11px] text-slate-500 mt-0.5">
+                      Attach the PDF, PNG or JPG you are changing. The original is stored
+                      unmodified; Engineering still publishes the controlled revision from the
+                      Drawing Vault.
+                    </Text>
+                  </View>
+                  {drawingAsset ? (
+                    <Pressable
+                      onPress={() => setDrawingAsset(null)}
+                      className="flex-row items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50"
+                    >
+                      <X size={14} color="#334155" />
+                      <Text className="text-slate-700 text-xs font-semibold">Remove</Text>
+                    </Pressable>
+                  ) : (
+                    <Pressable
+                      onPress={pickDrawing}
+                      className="flex-row items-center gap-1.5 bg-slate-900 px-3.5 py-2.5 rounded-xl"
+                    >
+                      <FileUp size={14} color="#FFFFFF" />
+                      <Text className="text-white text-xs font-bold">Attach drawing</Text>
+                    </Pressable>
+                  )}
+                </View>
+
+                {drawingAsset ? (
+                  <View className="flex-row flex-wrap items-center gap-2.5 bg-emerald-50 border border-emerald-300 rounded-xl p-3">
+                    <Text className="text-xs font-bold text-emerald-900 flex-1 min-w-[160px]">
+                      {drawingAsset.name}
+                    </Text>
+                    <TextInput
+                      value={proposedRevision}
+                      onChangeText={setProposedRevision}
+                      placeholder="Proposed revision (e.g. REV-06)"
+                      className="w-56 border border-emerald-300 rounded-xl px-3 py-2 text-xs bg-white"
+                    />
+                  </View>
+                ) : (
+                  <Text className="text-[11px] text-slate-400">
+                    No drawing attached — the ECR will be raised on the part and drawing number
+                    above.
+                  </Text>
+                )}
+              </View>
+
+              {/* Schematic Builder — KEPT from HEAD */}
+              <SchematicBuilder onReady={setSchematic} />
 
               {/* Rule A2 Developing Part Toggle */}
               <View className="flex-row items-center justify-between px-4 py-3 border rounded-lg bg-amber-50/70 border-amber-200">
@@ -881,7 +1132,6 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
                 </View>
               )}
 
-              {/* Footer Actions */}
               <View className="flex-row justify-end pt-3 border-t border-slate-100">
                 <Pressable
                   onPress={() => setStep(2)}
@@ -895,7 +1145,7 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
           </Animated.View>
         )}
 
-                {/* STEP 2 */}
+        {/* STEP 2 */}
         {step === 2 && (
           <Animated.View
             entering={FadeInRight.duration(220)}
@@ -918,7 +1168,7 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
             </View>
 
             <View className="gap-4 p-6">
-                           {/* Type of Change (Floating Multi-Select Dropdown + Add Cause Modal Trigger) */}
+              {/* Type of Change */}
               <View style={{ zIndex: changeTypeDropdownOpen ? 100 : 10 }}>
                 <View className="flex-row items-center justify-between h-6 mb-1.5">
                   <View className="flex-row items-center gap-2">
@@ -956,7 +1206,10 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
                               {selectedTypeIds.length} selected
                             </Text>
                           </View>
-                          <Text className="flex-1 text-xs font-semibold text-slate-800" numberOfLines={1}>
+                          <Text
+                            className="flex-1 text-xs font-semibold text-slate-800"
+                            numberOfLines={1}
+                          >
                             {changeTypes
                               .filter((ct) => selectedTypeIds.includes(ct.id))
                               .map((ct) => ct.name)
@@ -964,7 +1217,10 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
                           </Text>
                         </>
                       ) : (
-                        <Text className="text-xs font-medium text-slate-400" numberOfLines={1}>
+                        <Text
+                          className="text-xs font-medium text-slate-400"
+                          numberOfLines={1}
+                        >
                           Select type(s) of change...
                         </Text>
                       )}
@@ -975,7 +1231,7 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
                   {changeTypeDropdownOpen && (
                     <View
                       className="bg-white border shadow-2xl border-slate-200 rounded-xl"
-                      style={{ position: 'absolute', top: 44, left: 0, right: 0, zIndex: 200, elevation: 16 }}
+                      style={{ position: 'absolute', top: 44, left: 0, right: 0, zIndex: 200 }}
                     >
                       <ScrollView nestedScrollEnabled style={{ maxHeight: 230 }}>
                         {changeTypes.length === 0 ? (
@@ -990,12 +1246,16 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
                                 key={ct.id}
                                 onPress={() => toggleChangeType(ct.id)}
                                 className={`px-3.5 py-2.5 flex-row items-center justify-between ${
-                                  idx < changeTypes.length - 1 ? 'border-b border-slate-100' : ''
+                                  idx < changeTypes.length - 1
+                                    ? 'border-b border-slate-100'
+                                    : ''
                                 } ${selected ? 'bg-blue-50/70' : 'bg-white hover:bg-slate-50'}`}
                               >
                                 <Text
                                   className={`text-xs flex-1 pr-3 ${
-                                    selected ? 'font-bold text-blue-700' : 'font-medium text-slate-700'
+                                    selected
+                                      ? 'font-bold text-blue-700'
+                                      : 'font-medium text-slate-700'
                                   }`}
                                   numberOfLines={1}
                                 >
@@ -1037,7 +1297,6 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
                 </View>
               </View>
 
-              {/* Description & Reason */}
               <View>
                 <Text className="text-xs font-semibold text-slate-700 mb-1.5">
                   Description of Change <Text className="text-red-600">*</Text>
@@ -1066,7 +1325,6 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
                 />
               </View>
 
-              {/* Dates */}
               <View className="flex-row flex-wrap gap-4">
                 <DatePickerField
                   label="Issue Date"
@@ -1092,7 +1350,6 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
                 </View>
               )}
 
-              {/* Footer Actions */}
               <View className="flex-row justify-between pt-3 border-t border-slate-100">
                 <Pressable
                   onPress={() => setStep(1)}
@@ -1135,7 +1392,6 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
             </View>
 
             <View className="gap-4 p-6">
-              {/* Change Effects Grid */}
               <View>
                 <Text className="mb-2 text-xs font-semibold text-slate-700">
                   Change Effects Assessment
@@ -1183,7 +1439,6 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
                 />
               </View>
 
-              {/* Commercial / Cost Impact */}
               <View className="flex-row items-center justify-between px-4 py-3 border rounded-lg bg-slate-50 border-slate-200">
                 <View className="flex-1 pr-3">
                   <Text className="text-xs font-bold text-slate-900">
@@ -1210,7 +1465,7 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
                       <Text className="text-[11px] font-semibold text-slate-600 mb-1">
                         {c.label}
                       </Text>
-                                          <TextInput
+                      <TextInput
                         value={c.val}
                         onChangeText={c.set}
                         keyboardType="numeric"
@@ -1223,7 +1478,6 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
                 </View>
               )}
 
-              {/* Total Cost Summary */}
               <View className="flex-row items-center justify-between px-5 py-3.5 bg-slate-900 rounded-xl">
                 <View>
                   <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-wider">
@@ -1238,7 +1492,6 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
                 </Text>
               </View>
 
-              {/* Footer Actions */}
               <View className="flex-row items-center justify-between pt-3 border-t border-slate-100">
                 <Pressable
                   onPress={() => setStep(2)}
@@ -1319,7 +1572,9 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
                   placeholder="e.g. ANDRITZ"
                   placeholderTextColor="#94A3B8"
                   className={`border border-slate-300 rounded-lg px-3.5 h-[40px] text-sm ${
-                    editingCustomerId != null ? 'bg-slate-100 text-slate-500' : 'bg-white text-slate-900'
+                    editingCustomerId != null
+                      ? 'bg-slate-100 text-slate-500'
+                      : 'bg-white text-slate-900'
                   }`}
                 />
               </View>
@@ -1376,7 +1631,7 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
         </Pressable>
       </Modal>
 
-            {/* Add New Change Cause Modal */}
+      {/* Add New Change Cause Modal */}
       <Modal
         visible={causeModalOpen}
         transparent
@@ -1394,7 +1649,9 @@ const [causeModalOpen, setCauseModalOpen] = useState(false);
             <View className="flex-row items-center justify-between px-5 py-3.5 bg-slate-900">
               <View>
                 <Text className="text-sm font-bold text-white">Add New Change Cause</Text>
-                <Text className="text-[10px] text-slate-400">Rule C1 • Master Cause Registry</Text>
+                <Text className="text-[10px] text-slate-400">
+                  Rule C1 • Master Cause Registry
+                </Text>
               </View>
               <Pressable
                 onPress={() => setCauseModalOpen(false)}
