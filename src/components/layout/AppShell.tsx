@@ -4,6 +4,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Award,
   Bell,
+  Building2,
+  Check,
+  ChevronDown,
   ClipboardList,
   FilePlus2,
   FolderGit2,
@@ -19,9 +22,9 @@ import {
 } from 'lucide-react-native';
 import { useResponsive } from '@/hooks/useResponsive';
 import { useAuth } from '@/context/AuthContext';
-import { UserRole } from '@/types/qms';
+import { Plant, UserRole } from '@/types/qms';
 import { MyProfileModal } from '@/components/profile/MyProfileModal';
-import { qmsApi } from '@/services/qmsApi';
+import { onPlantsChanged, qmsApi } from '@/services/qmsApi';
 
 const QMS_LOGO = require('../../../assets/QsutraQMSAppLogo.png');
 
@@ -75,8 +78,6 @@ const NAV_ITEMS: {
   { key: 'users', label: 'Users & Flow', shortLabel: 'Users', icon: Users, roles: ['ADMIN', 'PLANT_HEAD', 'GM', 'HOD_QA'] },
 ];
 
-const PLANTS = ['', 'KOTHUR', 'AURANGABAD', 'PUNE'];
-
 /**
  * Horizontal logo that preserves aspect ratio.
  * Uses LOGO_CONFIG for sizing; collapsed mode renders a small square.
@@ -124,6 +125,9 @@ export function AppShell({
   const { user, logout, canInitiateEcr } = auth;
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [avatarHovered, setAvatarHovered] = useState(false);
+  const [plants, setPlants] = useState<Plant[]>([]);
+  const [plantsLoaded, setPlantsLoaded] = useState(false);
+  const [plantDropdownOpen, setPlantDropdownOpen] = useState(false);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -132,6 +136,27 @@ export function AppShell({
       .then((p) => (auth as any).updateCurrentUser?.(p))
       .catch(() => {});
   }, [user?.id]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    const loadPlants = () => {
+      qmsApi
+        .listPlants()
+        .then((list) => {
+          setPlants((list || []).filter((p) => p.active !== false));
+          setPlantsLoaded(true);
+        })
+        .catch(() => {});
+    };
+    loadPlants();
+    return onPlantsChanged(loadPlants);
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (plantsLoaded && selectedPlant && !plants.some((p) => p.code === selectedPlant)) {
+      onSelectPlant('');
+    }
+  }, [plantsLoaded, plants, selectedPlant, onSelectPlant]);
 
   const initials = (user?.fullName || 'U')
     .trim()
@@ -313,26 +338,25 @@ export function AppShell({
             </View>
 
             <View className="flex-row items-center gap-2">
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                <View className="flex-row items-center gap-1.5">
-                  {PLANTS.map((p) => {
-                    const active = selectedPlant === p;
-                    return (
-                      <Pressable
-                        key={p || 'ALL'}
-                        onPress={() => onSelectPlant(p)}
-                        className={`px-3 py-1.5 rounded-full border ${
-                          active ? 'bg-blue-600 border-blue-600' : 'bg-slate-50 border-slate-200'
-                        }`}
-                      >
-                        <Text className={`text-xs font-semibold ${active ? 'text-white' : 'text-slate-600'}`}>
-                          {p || 'All Plants'}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              </ScrollView>
+              <Pressable
+                onPress={() => setPlantDropdownOpen((o) => !o)}
+                className={`flex-row items-center gap-2 px-3 py-1.5 rounded-xl border ${
+                  selectedPlant
+                    ? 'bg-blue-600 border-blue-600'
+                    : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                <Building2 size={14} color={selectedPlant ? '#FFFFFF' : '#475569'} />
+                <Text
+                  className={`text-xs font-semibold ${
+                    selectedPlant ? 'text-white' : 'text-slate-700'
+                  }`}
+                  numberOfLines={1}
+                >
+                  {selectedPlant || 'All Plants'}
+                </Text>
+                <ChevronDown size={14} color={selectedPlant ? '#FFFFFF' : '#64748B'} />
+              </Pressable>
 
               <Pressable
                 onPress={onOpenNotifications}
@@ -384,6 +408,85 @@ export function AppShell({
           <View className="h-full w-72">{renderSidebarContent(() => setDrawerOpen(false), false)}</View>
           <Pressable className="flex-1" onPress={() => setDrawerOpen(false)} />
         </View>
+      </Modal>
+
+      <Modal
+        visible={plantDropdownOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPlantDropdownOpen(false)}
+      >
+        <Pressable
+          className="items-end justify-start flex-1 pt-14 pr-14 md:pr-16 bg-black/15"
+          onPress={() => setPlantDropdownOpen(false)}
+        >
+          <Pressable
+            onPress={(e) => e.stopPropagation()}
+            className="w-64 bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden"
+          >
+            <View className="px-3.5 py-2.5 border-b border-slate-100 bg-slate-50">
+              <Text className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Filter by Plant ({plants.length})
+              </Text>
+            </View>
+            <ScrollView className="max-h-72 p-1.5">
+              <Pressable
+                onPress={() => {
+                  onSelectPlant('');
+                  setPlantDropdownOpen(false);
+                }}
+                className={`flex-row items-center justify-between px-3 py-2.5 rounded-xl ${
+                  selectedPlant === '' ? 'bg-blue-50' : 'hover:bg-slate-50'
+                }`}
+              >
+                <View>
+                  <Text
+                    className={`text-xs font-bold ${
+                      selectedPlant === '' ? 'text-blue-700' : 'text-slate-800'
+                    }`}
+                  >
+                    All Plants
+                  </Text>
+                  <Text className="text-[10px] text-slate-500">Show records across all plants</Text>
+                </View>
+                {selectedPlant === '' && <Check size={15} color="#2563EB" />}
+              </Pressable>
+
+              {plants.map((p) => {
+                const active = selectedPlant === p.code;
+                return (
+                  <Pressable
+                    key={p.id}
+                    onPress={() => {
+                      onSelectPlant(p.code);
+                      setPlantDropdownOpen(false);
+                    }}
+                    className={`flex-row items-center justify-between px-3 py-2.5 rounded-xl mt-0.5 ${
+                      active ? 'bg-blue-50' : 'hover:bg-slate-50'
+                    }`}
+                  >
+                    <View className="flex-1 pr-2">
+                      <Text
+                        className={`text-xs font-bold ${
+                          active ? 'text-blue-700' : 'text-slate-800'
+                        }`}
+                        numberOfLines={1}
+                      >
+                        {p.code}
+                      </Text>
+                      {(p.name || p.location) && (
+                        <Text className="text-[10px] text-slate-500" numberOfLines={1}>
+                          {[p.name, p.location].filter(Boolean).join(' • ')}
+                        </Text>
+                      )}
+                    </View>
+                    {active && <Check size={15} color="#2563EB" />}
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
       </Modal>
 
       <MyProfileModal

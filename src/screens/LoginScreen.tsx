@@ -1,18 +1,25 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { Check, ChevronDown, Eye, EyeOff, Lock, ShieldCheck, User, X } from 'lucide-react-native';
+import { Check, ChevronDown, Eye, EyeOff, Lock, Search, ShieldCheck, User, X } from 'lucide-react-native';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
+import { qmsApi } from '@/services/qmsApi';
 
-const DEMO_ACCOUNTS = [
-  { username: 'admin', label: 'Admin (All Access)', pass: 'Pitti@2026' },
-  { username: 'vamshi', label: 'Vamshi (Quality)', pass: 'Pitti@2026' },
-  { username: 'senthil', label: 'Senthilnathan (HOD QA)', pass: 'Pitti@2026' },
-  { username: 'umesh', label: 'Umesh B (Engineering Manager)', pass: 'Pitti@2026' },
-  { username: 'nagi.reddy', label: 'Nagi Reddy (Plant Head)', pass: 'Pitti@2026' },
-  { username: 'sourav', label: 'Sourav (Engineering)', pass: 'Pitti@2026' },
-  { username: 'marketing', label: 'Rajesh (Marketing)', pass: 'Pitti@2026' },
-  { username: 'purchase', label: 'Anil (Purchase)', pass: 'Pitti@2026' },
+type LoginAccountOption = {
+  username: string;
+  label: string;
+  subtitle?: string;
+};
+
+const FALLBACK_ACCOUNTS: LoginAccountOption[] = [
+  { username: 'admin', label: 'Admin (All Access)' },
+  { username: 'vamshi', label: 'Vamshi (Quality)' },
+  { username: 'senthil', label: 'Senthilnathan (HOD QA)' },
+  { username: 'umesh', label: 'Umesh B (Engineering Manager)' },
+  { username: 'nagi.reddy', label: 'Nagi Reddy (Plant Head)' },
+  { username: 'sourav', label: 'Sourav (Engineering)' },
+  { username: 'marketing', label: 'Rajesh (Marketing)' },
+  { username: 'purchase', label: 'Anil (Purchase)' },
 ];
 
 const SNOWFLAKES = Array.from({ length: 20 }, (_, i) => ({
@@ -70,10 +77,41 @@ export function LoginScreen() {
   const [password, setPassword] = useState('Pitti@2026');
   const [showPassword, setShowPassword] = useState(false);
   const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
+  const [userSearch, setUserSearch] = useState('');
+  const [accounts, setAccounts] = useState<LoginAccountOption[]>(FALLBACK_ACCOUNTS);
   const [hoveredRole, setHoveredRole] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const selectedDemo = DEMO_ACCOUNTS.find((a) => a.username === username);
+  useEffect(() => {
+    qmsApi
+      .listLoginDirectory()
+      .then((list) => {
+        if (list.length > 0) {
+          setAccounts(
+            list.map((u) => ({
+              username: u.username,
+              label: `${u.fullName} (${u.role})`,
+              subtitle: `@${u.username} • ${u.department}${u.plantCode ? ` • ${u.plantCode}` : ''}`,
+            }))
+          );
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const selectedAccount = accounts.find(
+    (a) => a.username.toLowerCase() === username.trim().toLowerCase()
+  );
+
+  const filteredAccounts = accounts.filter((acc) => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      acc.label.toLowerCase().includes(q) ||
+      acc.username.toLowerCase().includes(q) ||
+      (acc.subtitle || '').toLowerCase().includes(q)
+    );
+  });
 
   const handleLogin = async () => {
     if (!username.trim() || !password.trim()) return;
@@ -101,13 +139,18 @@ export function LoginScreen() {
             <Text className="text-blue-600 text-xs font-semibold mt-1">Engineering Change Request • MSMFT:F:1602</Text>
           </View>
 
-          <Text className="text-slate-700 text-xs font-semibold mb-1.5">Quick Demo Role</Text>
+                    <Text className="text-slate-700 text-xs font-semibold mb-1.5">
+            Select User ({accounts.length})
+          </Text>
           <Pressable
-            onPress={() => setRoleDropdownOpen(true)}
+            onPress={() => {
+              setUserSearch('');
+              setRoleDropdownOpen(true);
+            }}
             className="flex-row items-center justify-between bg-slate-50 border border-slate-300 hover:border-blue-500 rounded-xl px-3.5 py-2.5 mb-3"
           >
-            <Text className="text-slate-900 text-xs font-semibold">
-              {selectedDemo ? selectedDemo.label : 'Select a demo role...'}
+            <Text className="text-slate-900 text-xs font-semibold" numberOfLines={1}>
+              {selectedAccount ? selectedAccount.label : 'Select a user...'}
             </Text>
             <ChevronDown size={16} color="#2563EB" />
           </Pressable>
@@ -167,37 +210,63 @@ export function LoginScreen() {
             onPress={() => {}}
             className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden"
           >
-            <View className="px-4 py-3 border-b border-slate-200 flex-row items-center justify-between bg-slate-50">
-              <Text className="text-slate-900 font-bold text-sm">Select Demo Role</Text>
+                       <View className="px-4 py-3 border-b border-slate-200 flex-row items-center justify-between bg-slate-50">
+              <Text className="text-slate-900 font-bold text-sm">Select QMS User</Text>
               <Pressable onPress={() => setRoleDropdownOpen(false)} className="p-1 rounded-lg bg-slate-200">
                 <X size={14} color="#334155" />
               </Pressable>
             </View>
-            <ScrollView style={{ maxHeight: 320 }}>
-              {DEMO_ACCOUNTS.map((acc) => {
-                const active = acc.username === username;
-                const hovered = hoveredRole === acc.username;
-                return (
-                  <Pressable
-                    key={acc.username}
-                    onHoverIn={() => setHoveredRole(acc.username)}
-                    onHoverOut={() => setHoveredRole(null)}
-                    onPress={() => {
-                      setUsername(acc.username);
-                      setPassword(acc.pass);
-                      setRoleDropdownOpen(false);
-                    }}
-                    className={`px-4 py-3 border-b border-slate-100 flex-row items-center justify-between ${
-                      active || hovered ? 'bg-sky-50' : 'bg-white'
-                    }`}
-                  >
-                    <Text className={`text-xs font-semibold ${active || hovered ? 'text-blue-700' : 'text-slate-800'}`}>
-                      {acc.label}
-                    </Text>
-                    {active && <Check size={15} color="#2563EB" />}
-                  </Pressable>
-                );
-              })}
+            <View className="px-3 py-2.5 border-b border-slate-100 bg-slate-50">
+              <View className="flex-row items-center gap-2 bg-white border border-slate-300 rounded-lg px-3 h-[36px]">
+                <Search size={14} color="#64748B" />
+                <TextInput
+                  value={userSearch}
+                  onChangeText={setUserSearch}
+                  placeholder="Search by name, username, role, or plant..."
+                  placeholderTextColor="#94A3B8"
+                  className="flex-1 text-xs text-slate-900"
+                />
+              </View>
+            </View>
+            <ScrollView style={{ maxHeight: 340 }}>
+              {filteredAccounts.length === 0 ? (
+                <Text className="py-6 text-xs text-center text-slate-400">
+                  No matching users found.
+                </Text>
+              ) : (
+                filteredAccounts.map((acc) => {
+                  const active = acc.username.toLowerCase() === username.trim().toLowerCase();
+                  const hovered = hoveredRole === acc.username;
+                  return (
+                    <Pressable
+                      key={acc.username}
+                      onHoverIn={() => setHoveredRole(acc.username)}
+                      onHoverOut={() => setHoveredRole(null)}
+                      onPress={() => {
+                        setUsername(acc.username);
+                        setRoleDropdownOpen(false);
+                      }}
+                      className={`px-4 py-2.5 border-b border-slate-100 flex-row items-center justify-between ${
+                        active || hovered ? 'bg-sky-50' : 'bg-white'
+                      }`}
+                    >
+                      <View className="flex-1 pr-2">
+                        <Text
+                          className={`text-xs font-semibold ${
+                            active || hovered ? 'text-blue-700' : 'text-slate-800'
+                          }`}
+                        >
+                          {acc.label}
+                        </Text>
+                        {acc.subtitle ? (
+                          <Text className="text-[11px] text-slate-500 mt-0.5">{acc.subtitle}</Text>
+                        ) : null}
+                      </View>
+                      {active && <Check size={15} color="#2563EB" />}
+                    </Pressable>
+                  );
+                })
+              )}
             </ScrollView>
           </Pressable>
         </Pressable>

@@ -63,6 +63,16 @@ export interface Plant {
   active?: boolean;
 }
 
+
+export interface Customer {
+  id: number;
+  code: string;
+  name: string;
+  contactEmail: string;
+  portalName: string;
+  active?: boolean;
+}
+
 export interface RoleDefinition {
   role: string;
   label: string;
@@ -363,4 +373,54 @@ export interface DashboardKpis {
     applicableCount: number;
     completedCount: number;
   }[];
+}
+
+
+export interface PendingLeaderTask {
+  ecrId: number;
+  ecrNumber: string;
+  partName: string;
+  plantCode: string;
+  leaderType: 'ENG_MGR' | 'QA_MGR';
+  roleLabel: string;
+}
+
+export interface PendingApprovalTask {
+  approvalId: number;
+  ecrId: number;
+  ecrNumber: string;
+  partName: string;
+  plantCode: string;
+  departmentTitle: string;
+}
+
+export interface PendingChecklistTask {
+  itemId: number;
+  ecrId: number;
+  ecrNumber: string;
+  partName: string;
+  plantCode: string;
+  sectionTitle: string;
+  itemLabel: string;
+  targetDate?: string;
+}
+
+export interface PendingTrainingTask {
+  signoffId: number;
+  ecrId: number;
+  ecrNumber: string;
+  partName: string;
+  plantCode: string;
+  employeeCode: string;
+  employeeName: string;
+  trainerName?: string;
+  trainingDate?: string;
+  remarks?: string;
+}
+
+export interface MyPendingTasksResponse {
+  leaderReviews: PendingLeaderTask[];
+  approvals: PendingApprovalTask[];
+  checklistTasks: PendingChecklistTask[];
+  trainingSignoffs: PendingTrainingTask[];
 }

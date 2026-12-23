@@ -23,14 +23,38 @@ import {
   UserRole,
   UserSummary,
   RoleDefinition,
+  MyPendingTasksResponse,
 } from '@/types/qms';
 
+const plantListeners = new Set<() => void>();
+
+function notifyPlantsChanged() {
+  plantListeners.forEach((fn) => {
+    try {
+      fn();
+    } catch {
+      // ignore listener errors
+    }
+  });
+}
+
+export function onPlantsChanged(listener: () => void): () => void {
+  plantListeners.add(listener);
+  return () => {
+    plantListeners.delete(listener);
+  };
+}
+
 export const qmsApi = {
-  login: (username: string, password: string) =>
+    login: (username: string, password: string) =>
     apiRequest<{ token: string; user: UserSummary }>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ username, password }),
     }),
+  listLoginDirectory: () =>
+    apiRequest<{ username: string; fullName: string; role: string; department: string; plantCode: string }[]>(
+      '/auth/login-directory'
+    ),
   listUsers: () => apiRequest<UserSummary[]>('/auth/users'),
   listAllUsers: () => apiRequest<UserSummary[]>('/auth/users/all'),
   createUser: (payload: {
@@ -128,11 +152,14 @@ export const qmsApi = {
   getRoleMatrix: () => apiRequest<RoleResponsibility[]>('/auth/role-matrix'),
 
 
-    createPlant: (payload: { code: string; name: string; location?: string }) =>
-    apiRequest<Plant>('/master/plants', {
+  createPlant: async (payload: { code: string; name: string; location?: string }) => {
+    const res = await apiRequest<Plant>('/master/plants', {
       method: 'POST',
       body: JSON.stringify(payload),
-    }),
+    });
+    notifyPlantsChanged();
+    return res;
+  },
 
   listRoles: () => apiRequest<RoleDefinition[]>('/auth/roles'),
 
@@ -152,14 +179,19 @@ export const qmsApi = {
 
 
 
-      updatePlant: (id: number, payload: { name: string; location?: string }) =>
-    apiRequest<Plant>(`/master/plants/${id}`, {
+  updatePlant: async (id: number, payload: { name: string; location?: string }) => {
+    const res = await apiRequest<Plant>(`/master/plants/${id}`, {
       method: 'PUT',
       body: JSON.stringify(payload),
-    }),
+    });
+    notifyPlantsChanged();
+    return res;
+  },
 
-  deletePlant: (id: number) =>
-    apiRequest<void>(`/master/plants/${id}`, { method: 'DELETE' }),
+  deletePlant: async (id: number) => {
+    await apiRequest<void>(`/master/plants/${id}`, { method: 'DELETE' });
+    notifyPlantsChanged();
+  },
 
   updateRole: (
     code: string,
@@ -184,11 +216,14 @@ export const qmsApi = {
 
     listAllPlants: () => apiRequest<Plant[]>('/master/plants/all'),
 
-  setPlantStatus: (id: number, active: boolean) =>
-    apiRequest<Plant>(`/master/plants/${id}/status`, {
+  setPlantStatus: async (id: number, active: boolean) => {
+    const res = await apiRequest<Plant>(`/master/plants/${id}/status`, {
       method: 'PATCH',
       body: JSON.stringify({ active }),
-    }),
+    });
+    notifyPlantsChanged();
+    return res;
+  },
 
   listAllRoles: () => apiRequest<RoleDefinition[]>('/auth/roles/all'),
 
@@ -206,6 +241,31 @@ export const qmsApi = {
   listPlants: () => apiRequest<Plant[]>('/master/plants'),
   searchCustomers: (q = '') =>
     apiRequest<Customer[]>(`/master/customers?q=${encodeURIComponent(q)}`),
+
+
+    listAllCustomers: () => apiRequest<Customer[]>('/master/customers/all'),
+  createCustomer: (payload: { code?: string; name: string; contactEmail?: string; portalName?: string }) =>
+    apiRequest<Customer>('/master/customers', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateCustomer: (id: number, payload: { name: string; contactEmail?: string; portalName?: string }) =>
+    apiRequest<Customer>(`/master/customers/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  setCustomerStatus: (id: number, active: boolean) =>
+    apiRequest<Customer>(`/master/customers/${id}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ active }),
+    }),
+
+
+      getNextEcrNumber: (issueDate?: string) =>
+    apiRequest<string>(
+      `/ecrs/next-number${issueDate ? `?issueDate=${encodeURIComponent(issueDate)}` : ''}`
+    ),
+    
   searchParts: (q = '') =>
     apiRequest<PartMaster[]>(`/master/parts?q=${encodeURIComponent(q)}`),
   createPart: (payload: {
@@ -418,4 +478,30 @@ export const qmsApi = {
   getEcrReportPdfUrl: (ecrId: number) => `${API_BASE_URL}/reports/ecr/${ecrId}/pdf`,
   getQmsSummaryPdfUrl: (plantCode?: string) =>
     `${API_BASE_URL}/reports/qms-summary/pdf${plantCode ? `?plantCode=${encodeURIComponent(plantCode)}` : ''}`,
+
+
+    getMyTasks: (plantCode?: string) =>
+    apiRequest<MyPendingTasksResponse>(
+      `/ecrs/my-tasks${plantCode ? `?plantCode=${encodeURIComponent(plantCode)}` : ''}`
+    ),
+
+  completeChecklistItem: (
+    ecrId: number,
+    itemId: number,
+    payload: { implementationDate?: string; comments?: string } = {}
+  ) =>
+    apiRequest<ChecklistItem>(`/ecrs/${ecrId}/checklist/items/${itemId}/complete`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  signTrainingSignoff: (
+    ecrId: number,
+    signoffId: number,
+    payload: { trainingDate?: string; remarks?: string } = {}
+  ) =>
+    apiRequest<TrainingSignoff>(`/ecrs/${ecrId}/training/${signoffId}/sign`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };

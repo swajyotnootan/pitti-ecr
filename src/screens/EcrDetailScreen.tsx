@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  Image,
   Linking,
   Modal,
   Platform,
@@ -15,13 +16,20 @@ import * as DocumentPicker from 'expo-document-picker';
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowRight,
+  Check,
   CheckCircle2,
+  ChevronDown,
   FileDown,
   FileUp,
   Lock,
   RotateCcw,
+  Save,
+  Search,
   ShieldCheck,
+  Sparkles,
   UserCheck,
+  X,
   XCircle,
 } from 'lucide-react-native';
 import {
@@ -30,11 +38,13 @@ import {
   EcrDetailBundle,
   EcrStatus,
   UserRole,
+  UserSummary,
 } from '@/types/qms';
 import { qmsApi } from '@/services/qmsApi';
 import { SLOT_ROLE_MAP, useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { DatePickerField, getLocalTodayIso } from '@/components/ui/DatePickerField';
 import { WorkflowStepper } from '@/components/ecr/WorkflowStepper';
 import { WorkflowDiagram } from '@/components/ecr/WorkflowDiagram';
 import { ChecklistAccordion } from '@/components/ecr/ChecklistAccordion';
@@ -45,17 +55,61 @@ import { generateEcrPdf } from '@/utils/ecrPdfGenerator';
 import { getStoredToken } from '@/services/apiClient';
 import { STAGE_WHO_DOES_WHAT, TRANSITION_PERMISSIONS } from '@/constants/ecrWorkflow';
 
-type DetailTab = 'overview' | 'workflow' | 'checklist' | 'approvals' | 'training' | 'docs';
+export type DetailTab =
+  | 'overview'
+  | 'approvals'
+  | 'disposition'
+  | 'checklist'
+  | 'training'
+  | 'docs'
+  | 'workflow';
 
-const DISPOSITIONS = ['QUARANTINED', 'USE_AS_IS', 'REWORK', 'SCRAP', 'OTHER', 'NA'] as const;
+const DISPOSITION_OPTIONS = [
+  { value: 'QUARANTINED', label: 'Quarantined pending disposition by QA' },
+  { value: 'USE_AS_IS', label: 'Use as Is' },
+  { value: 'REWORK', label: 'Rework' },
+  { value: 'SCRAP', label: 'Scrap' },
+  { value: 'OTHER', label: 'Other' },
+  { value: 'NA', label: 'N/A' },
+] as const;
 
+function resolveNextIncompleteTab(data: EcrDetailBundle): DetailTab {
+  const r = data.record;
+  if (r.status === 'REJECTED') return 'overview';
+    if (r.status === 'CLOSED') return 'overview';
 
+  const step4Done = Boolean(r.leaderEngMgrSignedAt || r.leaderQaMgrSignedAt);
+  const hasAnyApproval = data.approvals.some((a) => a.status === 'APPROVED');
+  const pendingReqApprovals = data.approvals.filter(
+    (a) => a.requiredFlag && a.status !== 'APPROVED'
+  ).length;
+  const step5Done = pendingReqApprovals === 0 && hasAnyApproval;
+
+  const step67Done =
+    (!!r.materialDisposition && r.materialDisposition !== 'NA') ||
+    !!r.cutoffPelPartSrNo?.trim() ||
+    !!r.cutoffDate;
+
+  const appItems = data.checklist.filter((c) => c.applicability === 'APPLICABLE');
+  const doneItems = appItems.filter(
+    (c) => !!c.championName && !!c.targetDate && !!c.initials && !!c.implementationDate
+  );
+  const step8Done = appItems.length > 0 && doneItems.length === appItems.length;
+
+  if (!step4Done && !hasAnyApproval) return 'overview';
+  if (!step5Done) return 'approvals';
+  if (!step67Done) return 'disposition';
+  if (!step8Done) return 'checklist';
+  return 'training';
+}
 
 export function EcrDetailScreen({
   ecrId,
+  initialTab,
   onBack,
 }: {
   ecrId: number;
+  initialTab?: DetailTab;
   onBack: () => void;
 }) {
   const {
@@ -63,7 +117,6 @@ export function EcrDetailScreen({
     canInitiateEcr,
     canRejectEcr,
     canSignSlot,
-    canViewObsolete,
     user,
   } = useAuth();
   const { showToast } = useToast();
@@ -90,18 +143,41 @@ export function EcrDetailScreen({
 
   const [empCode, setEmpCode] = useState('');
   const [empName, setEmpName] = useState('');
-  const [opName, setOpName] = useState('');
-  const [effObs, setEffObs] = useState('');
+  const [trainingDate, setTrainingDate] = useState(getLocalTodayIso());
+  const [rowTrainingRemarks, setRowTrainingRemarks] = useState<Record<number, string>>({});
+  const [traineePickerOpen, setTraineePickerOpen] = useState(false);
+  const [traineeQuery, setTraineeQuery] = useState('');
+    const [addingAllParticipants, setAddingAllParticipants] = useState(false);
+  const [users, setUsers] = useState<UserSummary[]>([]);
 
-  const load = async () => {
+  const initialLoadedForEcrRef = useRef<number | null>(null);
+  const prevStatusRef = useRef<EcrStatus | null>(null);
+
+  const load = async (forceAutoTab = false) => {
     setLoading(true);
     try {
-      const [data, opts] = await Promise.all([
+      const [data, opts, dir] = await Promise.all([
         qmsApi.getEcrBundle(ecrId),
         qmsApi.listCustomChecklistOptions(),
+        qmsApi.listUsers().catch(() => []),
       ]);
       setBundle(data);
       setCustomOptions(opts);
+      setUsers(dir);
+
+      const isFirstLoad = initialLoadedForEcrRef.current !== data.record.id;
+      const statusChanged =
+        prevStatusRef.current !== null && prevStatusRef.current !== data.record.status;
+      if (forceAutoTab) {
+        setTab(resolveNextIncompleteTab(data));
+      } else if (isFirstLoad) {
+        setTab(initialTab || resolveNextIncompleteTab(data));
+        initialLoadedForEcrRef.current = data.record.id;
+      } else if (statusChanged) {
+        setTab(resolveNextIncompleteTab(data));
+      }
+      prevStatusRef.current = data.record.status;
+
       const r = data.record;
       setFeasibilityComments(r.feasibilityComments || '');
       setEngAlertGen(r.engineeringAlertGenerated);
@@ -125,10 +201,14 @@ export function EcrDetailScreen({
     load();
   }, [ecrId]);
 
+  useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab, ecrId]);
+
   if (!bundle) {
     return (
-      <View className="flex-1 items-center justify-center bg-slate-50">
-        <Text className="text-slate-500 text-sm">Loading ECR Workspace...</Text>
+      <View className="items-center justify-center flex-1 bg-slate-100">
+        <Text className="text-sm font-semibold text-slate-500">Loading ECR Workspace...</Text>
       </View>
     );
   }
@@ -136,7 +216,150 @@ export function EcrDetailScreen({
   const r = bundle.record;
   const readOnly = r.status === 'CLOSED';
 
-  // D4 originator role (Option B: derived client-side until backend returns it).
+  const step5Done =
+    bundle.approvals.some((a) => a.status === 'APPROVED') &&
+    bundle.approvals.every((a) => !a.requiredFlag || a.status === 'APPROVED');
+
+  const step67Done =
+    (!!r.materialDisposition && r.materialDisposition !== 'NA') ||
+    !!r.cutoffPelPartSrNo?.trim() ||
+    !!r.cutoffDate;
+
+  const appChecklist = bundle.checklist.filter((c) => c.applicability === 'APPLICABLE');
+  const step8Done =
+    appChecklist.length > 0 &&
+    appChecklist.every(
+      (c) => !!c.championName && !!c.targetDate && !!c.initials && !!c.implementationDate
+    );
+
+  const engLeaderUser =
+    users.find(
+      (u) =>
+        !!r.leaderEngMgrName &&
+        u.fullName?.trim().toLowerCase() === r.leaderEngMgrName.trim().toLowerCase()
+    ) ||
+    users.find((u) => u.role === 'ENGINEERING_MGR') ||
+    users.find((u) => u.fullName?.trim().toLowerCase() === 'umesh b');
+
+  const qaLeaderUser =
+    users.find(
+      (u) =>
+        !!r.leaderQaMgrName &&
+        u.fullName?.trim().toLowerCase() === r.leaderQaMgrName.trim().toLowerCase()
+    ) ||
+    users.find((u) => u.role === 'HOD_QA') ||
+    users.find((u) => u.role === 'QUALITY') ||
+    users.find((u) => u.fullName?.trim().toLowerCase() === 'senthilnathan c');
+
+  const engLeaderDisplayName = r.leaderEngMgrName || engLeaderUser?.fullName || 'Umesh B';
+  const qaLeaderDisplayName = r.leaderQaMgrName || qaLeaderUser?.fullName || 'Senthilnathan C';
+
+  const sec4Approved = !!r.leaderEngMgrSignedAt && !!r.leaderQaMgrSignedAt;
+  const sec4GatePassed =
+    sec4Approved || !['DRAFT', 'FEASIBILITY_REVIEW', 'REJECTED'].includes(r.status);
+  const sec5GatePassed =
+    step5Done ||
+    !['DRAFT', 'FEASIBILITY_REVIEW', 'PENDING_APPROVAL', 'REJECTED'].includes(r.status);
+  const sec8GatePassed =
+    step8Done ||
+    !['DRAFT', 'FEASIBILITY_REVIEW', 'PENDING_APPROVAL', 'IMPLEMENTATION', 'REJECTED'].includes(
+      r.status
+    );
+
+  const canManageTraining =
+    !readOnly &&
+    !!user &&
+    [
+      'QUALITY',
+      'HOD_QA',
+      'PRODUCTION',
+      'ENGINEERING',
+      'ENGINEERING_MGR',
+      'PLANT_HEAD',
+      'ADMIN',
+    ].includes(user.role);
+
+  const engLeaderSig = r.leaderEngMgrSignedAt
+    ? r.leaderEngSignatureImage || engLeaderUser?.signatureImage
+    : undefined;
+
+  const qaLeaderSig = r.leaderQaMgrSignedAt
+    ? r.leaderQaSignatureImage || qaLeaderUser?.signatureImage
+    : undefined;
+
+  const participantRoleMap = new Map<string, string[]>();
+  const addParticipantTag = (name: string | undefined, tag: string) => {
+    const clean = name?.trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    const list = participantRoleMap.get(key) || [];
+    if (!list.includes(tag)) list.push(tag);
+    participantRoleMap.set(key, list);
+  };
+
+  addParticipantTag(r.originatorName, 'Originator');
+  addParticipantTag(r.leaderEngMgrName, 'ECR Leader (Eng)');
+  addParticipantTag(r.leaderQaMgrName, 'ECR Leader (QA)');
+  bundle.approvals.forEach((a) => {
+    if (a.approverName) addParticipantTag(a.approverName, a.departmentTitle);
+  });
+  bundle.checklist.forEach((c) => {
+    if (c.applicability === 'APPLICABLE' && c.championName) {
+      addParticipantTag(c.championName, c.sectionTitle);
+    }
+  });
+
+  const findUserByCodeOrName = (code?: string, name?: string) => {
+    if (code?.trim()) {
+      const byCode = users.find(
+        (u) => u.employeeCode?.trim().toLowerCase() === code.trim().toLowerCase()
+      );
+      if (byCode) return byCode;
+    }
+    if (name?.trim()) {
+      return users.find(
+        (u) => u.fullName?.trim().toLowerCase() === name.trim().toLowerCase()
+      );
+    }
+    return undefined;
+  };
+
+  const ecrParticipantUsers = users.filter(
+    (u) => u.active !== false && participantRoleMap.has(u.fullName.trim().toLowerCase())
+  );
+
+  const otherActiveUsers = users.filter(
+    (u) => u.active !== false && !participantRoleMap.has(u.fullName.trim().toLowerCase())
+  );
+
+  const matchesTraineeSearch = (u: UserSummary) => {
+    const q = traineeQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      u.fullName.toLowerCase().includes(q) ||
+      (u.employeeCode || '').toLowerCase().includes(q) ||
+      u.role.toLowerCase().includes(q) ||
+      u.department.toLowerCase().includes(q)
+    );
+  };
+
+  const filteredEcrParticipants = ecrParticipantUsers.filter(matchesTraineeSearch);
+  const filteredOtherUsers = otherActiveUsers.filter(matchesTraineeSearch);
+
+  const selectedTraineeUser = findUserByCodeOrName(empCode, empName);
+
+  const isAlreadyRecordedInTraining = (u: UserSummary) =>
+    bundle.trainingSignoffs.some(
+      (t) =>
+        (u.employeeCode &&
+          t.employeeCode?.trim().toLowerCase() === u.employeeCode.trim().toLowerCase()) ||
+        t.employeeName?.trim().toLowerCase() === u.fullName.trim().toLowerCase()
+    );
+
+  const unrecordedParticipantUsers = ecrParticipantUsers.filter(
+    (u) => !isAlreadyRecordedInTraining(u)
+  );
+
   const originatorRole: UserRole | undefined =
     user?.fullName === r.originatorName ? user.role : undefined;
 
@@ -170,7 +393,10 @@ export function EcrDetailScreen({
     }
   };
 
-  const saveOverviewChanges = async () => {
+  const saveOverviewChanges = async (
+    successMessage = 'ECR details saved',
+    advanceToNext = false
+  ) => {
     try {
       await qmsApi.updateEcr(r.id, {
         effectProductInField: r.effectProductInField,
@@ -197,8 +423,8 @@ export function EcrDetailScreen({
         trainingApplicable,
         trainerName,
       });
-      showToast('ECR details saved', 'success');
-      load();
+      showToast(successMessage, 'success');
+      await load(advanceToNext);
     } catch (e: any) {
       showToast(e.message, 'error');
     }
@@ -206,13 +432,11 @@ export function EcrDetailScreen({
 
   const handleTransition = async (targetStatus: EcrStatus, comments?: string) => {
     try {
+      const today = getLocalTodayIso();
       await qmsApi.transitionEcr(r.id, {
         targetStatus,
-        actualImplementationDate: new Date().toISOString().slice(0, 10),
-        closeDate:
-          targetStatus === 'CLOSED'
-            ? new Date().toISOString().slice(0, 10)
-            : undefined,
+        actualImplementationDate: today,
+        closeDate: targetStatus === 'CLOSED' ? today : undefined,
         comments,
       });
       showToast(`ECR moved to ${targetStatus}`, 'success');
@@ -273,505 +497,907 @@ export function EcrDetailScreen({
     }
   };
 
-  const handleAddTrainee = async () => {
-    if (!empCode.trim() || !empName.trim()) return;
+  const handleSelectTrainee = (u: UserSummary) => {
+    setEmpName(u.fullName);
+    setEmpCode(u.employeeCode || u.username || String(u.id));
+    setTraineePickerOpen(false);
+    setTraineeQuery('');
+  };
+
+  const handleAddTrainee = async (signedNow: boolean) => {
+    if (!empName.trim() || !empCode.trim()) {
+      showToast('Please select an Employee from the dropdown', 'error');
+      return;
+    }
     try {
+      const tags = participantRoleMap.get(empName.trim().toLowerCase());
       await qmsApi.addTrainingSignoff(r.id, {
-        employeeCode: empCode,
-        employeeName: empName,
-        operationName: opName || 'Machining / Quality Inspection',
-        trainingDate: new Date().toISOString().slice(0, 10),
-        signedFlag: true,
-        trainerName: trainerName || r.trainerName || 'QA Trainer',
+        employeeCode: empCode.trim(),
+        employeeName: empName.trim(),
+        operationName: tags?.[0] || selectedTraineeUser?.department || 'ECR Implementation',
+        trainingDate: trainingDate || getLocalTodayIso(),
+        signedFlag: signedNow,
+        remarks: signedNow ? 'Signed (Operator)' : undefined,
+        trainerName: trainerName || r.trainerName || user?.fullName || 'QA Trainer',
         plantCode: r.plantCode,
         ecrNumber: r.ecrNumber,
       });
       setEmpCode('');
       setEmpName('');
-      setOpName('');
-      showToast('Trainee recorded & Skill Matrix updated', 'success');
-      load();
+      showToast(
+        signedNow
+          ? 'Training signoff recorded & Skill Matrix certified'
+          : 'Training assigned — sent to employee Dashboard for signoff',
+        'success'
+      );
+      load(false);
     } catch (e: any) {
       showToast(e.message, 'error');
     }
   };
 
-  const handleEffectiveness = async (result: 'EFFECTIVE' | 'NOT_EFFECTIVE') => {
+  const handleAutoAddParticipants = async (signedNow: boolean) => {
+    if (unrecordedParticipantUsers.length === 0 || addingAllParticipants) return;
+    setAddingAllParticipants(true);
     try {
-      await qmsApi.recordEffectiveness(r.id, {
-        result,
-        observations: effObs || `Verified ${result}`,
-        reopenEcr: result === 'NOT_EFFECTIVE',
-      });
-      showToast('6-Month Effectiveness Check saved', 'success');
-      load();
+      const dateIso = trainingDate || getLocalTodayIso();
+      await Promise.all(
+        unrecordedParticipantUsers.map((u) => {
+          const tags = participantRoleMap.get(u.fullName.trim().toLowerCase());
+          return qmsApi.addTrainingSignoff(r.id, {
+            employeeCode: u.employeeCode || u.username || String(u.id),
+            employeeName: u.fullName,
+            operationName: tags?.[0] || u.department || 'ECR Implementation',
+            trainingDate: dateIso,
+            signedFlag: signedNow,
+            remarks: signedNow ? 'ECR briefed & signed' : undefined,
+            trainerName: trainerName || r.trainerName || user?.fullName || 'QA Trainer',
+            plantCode: r.plantCode,
+            ecrNumber: r.ecrNumber,
+          });
+        })
+      );
+      showToast(
+        signedNow
+          ? `Recorded ${unrecordedParticipantUsers.length} participant(s) as signed`
+          : `Assigned ${unrecordedParticipantUsers.length} participant(s) — sent to their Dashboards`,
+        'success'
+      );
+      load(false);
     } catch (e: any) {
-      showToast(e.message, 'error');
+      showToast(e?.message || 'Failed to assign participants', 'error');
+    } finally {
+      setAddingAllParticipants(false);
     }
   };
 
+  const handleSignTrainingRow = async (signoffId: number) => {
+    try {
+      await qmsApi.signTrainingSignoff(r.id, signoffId, {
+        trainingDate: getLocalTodayIso(),
+        remarks: rowTrainingRemarks[signoffId]?.trim() || undefined,
+      });
+      showToast('Training signed & Skill Matrix certified', 'success');
+      load(false);
+    } catch (e: any) {
+      showToast(e?.message || 'Failed to sign training row', 'error');
+    }
+  };
+
+  
   const nextActionMap: Partial<Record<EcrStatus, { target: EcrStatus; label: string }>> = {
     DRAFT: { target: 'FEASIBILITY_REVIEW', label: 'Send to Feasibility' },
     FEASIBILITY_REVIEW: { target: 'PENDING_APPROVAL', label: 'Route for Approvals' },
     PENDING_APPROVAL: { target: 'IMPLEMENTATION', label: 'Approve & Start Implementation' },
     IMPLEMENTATION: { target: 'TRAINING', label: 'Move to Training Signoff' },
-    TRAINING: { target: 'CLOSED', label: 'Formally Close ECR (Plant Head / HOD QA)' },
+    TRAINING: { target: 'CLOSED', label: 'Formally Close ECR (Plant Head)' },
   };
   const nextStep = nextActionMap[r.status];
 
   return (
-    <View className="flex-1 bg-slate-50">
+    <View className="flex-1 bg-slate-100">
       <ScrollView
-        contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 40 }}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}
+        contentContainerStyle={{ padding: 14, gap: 14, paddingBottom: 44 }}
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={() => load(false)} />}
       >
-        {/* Top Record Header */}
-        <View className="bg-white rounded-2xl border border-slate-200 p-4 gap-3">
-          <View className="flex-row flex-wrap items-center justify-between gap-2">
-            <View className="flex-row items-center gap-2.5">
-              <Pressable onPress={onBack} className="p-2 rounded-xl bg-slate-100">
-                <ArrowLeft size={16} color="#0F172A" />
-              </Pressable>
-              <View>
-                <View className="flex-row items-center gap-2">
-                  <Text className="text-slate-900 font-extrabold text-lg">
-                    ECR {r.ecrNumber}
-                  </Text>
-                  <Text className="text-xs text-slate-400">
-                    {r.formatNo} (REV {r.formatRev})
+        {/* Top MNC Executive Record Header */}
+        <View className="overflow-hidden bg-white border shadow-sm rounded-2xl border-slate-200">
+          <View className="h-1 bg-slate-900" />
+          <View className="gap-3.5 p-5">
+            <View className="flex-row flex-wrap items-center justify-between gap-3">
+              <View className="flex-row items-center gap-3">
+                <Pressable
+                  onPress={onBack}
+                  className="items-center justify-center border rounded-xl w-9 h-9 bg-slate-100 border-slate-200 hover:bg-slate-200"
+                >
+                  <ArrowLeft size={16} color="#0F172A" />
+                </Pressable>
+                <View>
+                  <View className="flex-row flex-wrap items-center gap-2 mb-0.5">
+                    <Text className="text-lg font-extrabold tracking-tight text-slate-900">
+                      ECR {r.ecrNumber}
+                    </Text>
+                    <View className="px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200">
+                      <Text className="text-[10px] font-bold text-blue-700">
+                        {r.formatNo} • REV {r.formatRev}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text className="text-xs text-slate-500">
+                    {r.partName} • Drg:{' '}
+                    <Text className="font-semibold text-slate-700">{r.drawingNumber || '—'}</Text> •
+                    Plant: <Text className="font-semibold text-slate-700">{r.plantCode}</Text>
                   </Text>
                 </View>
-                <Text className="text-slate-600 text-xs">
-                  {r.partName} • Drg: {r.drawingNumber || '—'} • Plant: {r.plantCode}
-                </Text>
               </View>
-            </View>
 
-            <View className="flex-row flex-wrap items-center gap-2">
-              <StatusBadge status={r.status} />
-              <Pressable
-                onPress={handleGeneratePdf}
-                className="flex-row items-center gap-1.5 bg-slate-900 px-3 py-2 rounded-xl"
-              >
-                <FileDown size={14} color="#FFFFFF" />
-                <Text className="text-white text-xs font-bold">Export 4-Page PDF</Text>
-              </Pressable>
-              {(r.status === 'FEASIBILITY_REVIEW' || r.status === 'PENDING_APPROVAL') &&
-                canRejectEcr && (
+              <View className="flex-row flex-wrap items-center gap-2">
+                <StatusBadge status={r.status} />
+                <Pressable
+                  onPress={handleGeneratePdf}
+                  className="flex-row items-center gap-1.5 bg-slate-900 hover:bg-slate-800 px-3.5 py-2 rounded-lg shadow-sm"
+                >
+                  <FileDown size={14} color="#FFFFFF" />
+                  <Text className="text-xs font-bold text-white">Export 4-Page PDF</Text>
+                </Pressable>
+
+                {(r.status === 'FEASIBILITY_REVIEW' || r.status === 'PENDING_APPROVAL') &&
+                  canRejectEcr && (
+                    <Pressable
+                      onPress={() => setShowRejectModal(true)}
+                      className="flex-row items-center gap-1 px-3 py-2 border border-red-300 rounded-lg bg-red-50 hover:bg-red-100"
+                    >
+                      <XCircle size={14} color="#DC2626" />
+                      <Text className="text-xs font-bold text-red-700">Reject ECR</Text>
+                    </Pressable>
+                  )}
+
+                {r.status === 'REJECTED' && canInitiateEcr && (
                   <Pressable
-                    onPress={() => setShowRejectModal(true)}
-                    className="flex-row items-center gap-1 border border-red-300 bg-red-50 px-3 py-2 rounded-xl"
+                    onPress={() => handleTransition('FEASIBILITY_REVIEW', 'Revised and resubmitted')}
+                    className="flex-row items-center gap-1 bg-slate-900 px-3.5 py-2 rounded-lg"
                   >
-                    <XCircle size={14} color="#DC2626" />
-                    <Text className="text-red-700 text-xs font-bold">Reject ECR</Text>
+                    <RotateCcw size={14} color="#FFFFFF" />
+                    <Text className="text-xs font-bold text-white">Revise &amp; Resubmit</Text>
                   </Pressable>
                 )}
-              {r.status === 'REJECTED' && canInitiateEcr && (
-                <Pressable
-                  onPress={() => handleTransition('FEASIBILITY_REVIEW', 'Revised and resubmitted')}
-                  className="flex-row items-center gap-1 bg-slate-900 px-3.5 py-2 rounded-xl"
-                >
-                  <RotateCcw size={14} color="#FFFFFF" />
-                  <Text className="text-white text-xs font-bold">
-                    Revise & Resubmit
-                  </Text>
-                </Pressable>
-              )}
-              {nextStep && (nextStep.target !== 'CLOSED' || canCloseEcr) && (
-                canTransition ? (
-                  <Pressable
-                    onPress={() => handleTransition(nextStep.target)}
-                    className="bg-blue-600 px-3.5 py-2 rounded-xl"
-                  >
-                    <Text className="text-white text-xs font-bold">{nextStep.label}</Text>
-                  </Pressable>
-                ) : (
-                  <View className="flex-row items-center gap-1.5 bg-slate-100 border border-slate-200 px-3 py-2 rounded-xl">
-                    <Lock size={13} color="#64748B" />
-                    <Text className="text-slate-600 text-[11px] font-semibold">
-                      Waiting for {requiredRolesForNext.filter((x) => x !== 'ADMIN').join(' / ')}
-                    </Text>
-                  </View>
-                )
-              )}
-            </View>
-          </View>
 
-          <WorkflowStepper status={r.status} />
-
-          {/* Who Does What Current Stage Banner */}
-          <View className="bg-slate-900 rounded-xl p-3 flex-row items-center gap-2.5">
-            <UserCheck size={16} color="#38BDF8" />
-            <View className="flex-1">
-              <Text className="text-sky-300 text-[10px] font-bold uppercase tracking-wider">
-                Who Acts Next ({user?.role})
-              </Text>
-              <Text className="text-white text-xs mt-0.5">
-                {STAGE_WHO_DOES_WHAT[r.status]}
-              </Text>
-            </View>
-          </View>
-
-          {r.status === 'REJECTED' && (
-            <View className="bg-red-50 border border-red-300 rounded-xl p-3 flex-row items-start gap-2">
-              <XCircle size={16} color="#DC2626" />
-              <View className="flex-1">
-                <Text className="text-red-900 text-xs font-bold">
-                  ECR Rejected — Action Required
-                </Text>
-                <Text className="text-red-800 text-xs mt-0.5">
-                  {r.feasibilityComments || 'Returned for revision.'}
-                </Text>
+                {nextStep && (nextStep.target !== 'CLOSED' || canCloseEcr) && (
+                  nextStep.target === 'PENDING_APPROVAL' && !sec4Approved ? (
+                    <View className="flex-row items-center gap-1.5 bg-amber-50 border border-amber-200 px-3 py-2 rounded-lg">
+                      <Lock size={13} color="#B45309" />
+                      <Text className="text-amber-800 text-[11px] font-semibold">
+                        Waiting for Sec 4 Eng Mgr &amp; QA Mgr Sign-Off
+                      </Text>
+                    </View>
+                  ) : nextStep.target === 'IMPLEMENTATION' && !step5Done ? (
+                    <View className="flex-row items-center gap-1.5 bg-amber-50 border border-amber-200 px-3 py-2 rounded-lg">
+                      <Lock size={13} color="#B45309" />
+                      <Text className="text-amber-800 text-[11px] font-semibold">
+                        Waiting for Pending Step 5 Approvals
+                      </Text>
+                    </View>
+                  ) : nextStep.target === 'TRAINING' && !step8Done ? (
+                    <View className="flex-row items-center gap-1.5 bg-amber-50 border border-amber-200 px-3 py-2 rounded-lg">
+                      <Lock size={13} color="#B45309" />
+                      <Text className="text-amber-800 text-[11px] font-semibold">
+                        Waiting for Pending Step 8 Checklist Sign-Offs
+                      </Text>
+                    </View>
+                  ) : canTransition ? (
+                    <Pressable
+                      onPress={() => handleTransition(nextStep.target)}
+                      className="bg-blue-600 hover:bg-blue-700 px-3.5 py-2 rounded-lg shadow-sm"
+                    >
+                      <Text className="text-xs font-bold text-white">{nextStep.label}</Text>
+                    </Pressable>
+                  ) : (
+                    <View className="flex-row items-center gap-1.5 bg-slate-100 border border-slate-200 px-3 py-2 rounded-lg">
+                      <Lock size={13} color="#64748B" />
+                      <Text className="text-slate-600 text-[11px] font-semibold">
+                        Waiting for {requiredRolesForNext.filter((x) => x !== 'ADMIN').join(' / ')}
+                      </Text>
+                    </View>
+                  )
+                )}
               </View>
             </View>
-          )}
 
-          {r.retrospectiveWarning && (
-            <View className="bg-amber-50 border border-amber-200 rounded-xl p-2.5 flex-row items-center gap-2">
-              <AlertTriangle size={15} color="#D97706" />
-              <Text className="text-xs text-amber-900 flex-1">
-                Retrospective Notice (I1): Target Date ({r.targetImplementationDate}) precedes Issue Date ({r.issueDate}).
-              </Text>
+            <WorkflowStepper
+              status={r.status}
+              bundle={bundle}
+              activeTab={tab}
+              onSelectTab={(target) => setTab(target)}
+            />
+
+            {/* Stage Action Banner */}
+            <View className="flex-row items-center gap-3 px-4 py-3 bg-slate-900 rounded-xl">
+              <View className="items-center justify-center w-8 h-8 rounded-lg bg-sky-500/15">
+                <UserCheck size={16} color="#38BDF8" />
+              </View>
+              <View className="flex-1">
+                <Text className="text-sky-300 text-[10px] font-bold uppercase tracking-wider">
+                  Who Acts Next • Logged in as {user?.role}
+                </Text>
+                <Text className="text-white text-xs mt-0.5">{STAGE_WHO_DOES_WHAT[r.status]}</Text>
+              </View>
             </View>
-          )}
 
-          {r.status === 'CLOSED' && (
-            <View className="bg-emerald-50 border border-emerald-200 rounded-xl p-2.5 flex-row items-center gap-2">
-              <Lock size={15} color="#059669" />
-              <Text className="text-xs text-emerald-900 flex-1">
-                Closed on {r.closeDate} by {r.closedByName} ({r.closedByRole}) • Integrity: {r.recordIntegrityHash?.slice(0, 28)}...
+            {r.status === 'REJECTED' && (
+              <View className="flex-row items-start gap-2.5 p-3.5 border border-red-300 bg-red-50 rounded-xl">
+                <XCircle size={16} color="#DC2626" />
+                <View className="flex-1">
+                  <Text className="text-xs font-bold text-red-900">
+                    ECR Rejected — Revision Required
+                  </Text>
+                  <Text className="text-red-800 text-xs mt-0.5">
+                    {r.feasibilityComments || 'Returned for revision.'}
+                  </Text>
+                </View>
+              </View>
+            )}
+
+            {r.retrospectiveWarning && (
+              <View className="bg-amber-50 border border-amber-200 rounded-xl p-3 flex-row items-center gap-2">
+                <AlertTriangle size={15} color="#D97706" />
+                <Text className="flex-1 text-xs text-amber-900">
+                  Retrospective Notice (I1): Target Date ({r.targetImplementationDate}) precedes Issue Date ({r.issueDate}).
+                </Text>
+              </View>
+            )}
+
+            {r.status === 'CLOSED' && (
+              <View className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 flex-row items-center gap-2">
+                <Lock size={15} color="#059669" />
+                <Text className="flex-1 text-xs text-emerald-900">
+                  Closed on {r.closeDate} by {r.closedByName} ({r.closedByRole}) • Integrity:{' '}
+                  {r.recordIntegrityHash?.slice(0, 28)}...
+                </Text>
+              </View>
+            )}
+          </View>
+        </View>
+
+        {/* MNC 4-Form Document Switcher (Matches 4-Page Official PDF) */}
+        <View className="gap-2">
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <View className="flex-row gap-2 p-1.5 bg-white border shadow-sm border-slate-200 rounded-xl">
+              {[
+                {
+                  key: 'form1',
+                  label: 'Form 1 • ECR & Cut-Off (Sec 1–7)',
+                  active: tab === 'overview' || tab === 'approvals' || tab === 'disposition',
+                  done: sec5GatePassed && step67Done,
+                  locked: false,
+                  lockMsg: '',
+                  targetTab: 'overview' as DetailTab,
+                },
+                {
+                  key: 'form2',
+                  label: 'Form 2 • Implementation Checklist',
+                  active: tab === 'checklist',
+                  done: step8Done,
+                  locked: !sec5GatePassed,
+                  lockMsg: !sec4GatePassed
+                    ? 'Complete Section 4 approvals (Eng Mgr & QA Mgr) first'
+                    : 'All required Step 5 approvals must be signed before Form 2',
+                  targetTab: 'checklist' as DetailTab,
+                },
+                {
+                  key: 'form3',
+                  label: 'Form 3 • Training Signoff & Closure',
+                  active: tab === 'training',
+                  done: r.status === 'CLOSED',
+                  locked: !sec8GatePassed,
+                  lockMsg: 'All applicable Form 2 checklist tasks must be signed before Form 3',
+                  targetTab: 'training' as DetailTab,
+                },
+                {
+                  key: 'form4',
+                  label: 'Form 4 • Rev Compare & Files',
+                  active: tab === 'docs',
+                  done: bundle.comparisons.length > 0,
+                  locked: false,
+                  lockMsg: '',
+                  targetTab: 'docs' as DetailTab,
+                },
+                {
+                  key: 'workflow',
+                  label: 'Workflow Trace',
+                  active: tab === 'workflow',
+                  done: false,
+                  locked: false,
+                  lockMsg: '',
+                  targetTab: 'workflow' as DetailTab,
+                },
+              ].map((docTab) => (
+                <Pressable
+                  key={docTab.key}
+                  onPress={() => {
+                    if (docTab.locked) {
+                      showToast(docTab.lockMsg, 'error');
+                      return;
+                    }
+                    setTab(docTab.targetTab);
+                  }}
+                  className={`flex-row items-center gap-2 px-3.5 py-2 rounded-lg border ${
+                    docTab.active
+                      ? 'bg-slate-900 border-slate-900'
+                      : docTab.locked
+                      ? 'bg-slate-50 border-transparent opacity-60'
+                      : 'bg-white border-transparent hover:bg-slate-100'
+                  }`}
+                >
+                  {docTab.locked && <Lock size={11} color="#64748B" />}
+                  {!docTab.locked && docTab.done && (
+                    <CheckCircle2 size={12} color={docTab.active ? '#34D399' : '#059669'} />
+                  )}
+                  <Text
+                    className={`text-xs font-bold ${
+                      docTab.active
+                        ? 'text-white'
+                        : docTab.locked
+                        ? 'text-slate-400'
+                        : 'text-slate-700'
+                    }`}
+                  >
+                    {docTab.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </ScrollView>
+
+          {/* Form 1 Internal Sub-Stepper */}
+          {(tab === 'overview' || tab === 'approvals' || tab === 'disposition') && (
+            <View className="flex-row flex-wrap items-center gap-2 px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl shadow-sm">
+              <Text className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">
+                Form 1 Sections:
               </Text>
+              {[
+                {
+                  key: 'overview' as DetailTab,
+                  label: '1–4. Details & Feasibility',
+                  done: sec4Approved,
+                  locked: false,
+                  msg: '',
+                },
+                {
+                  key: 'approvals' as DetailTab,
+                  label: '5. CFT Approvals',
+                  done: step5Done,
+                  locked: !sec4GatePassed,
+                  msg: 'Complete Section 4 leader sign-offs first',
+                },
+                {
+                  key: 'disposition' as DetailTab,
+                  label: '6–7. Disposition & Cut-Off',
+                  done: step67Done,
+                  locked: !sec5GatePassed,
+                  msg: 'Complete all Step 5 approvals first',
+                },
+              ].map((sub, idx) => {
+                const isSubActive = tab === sub.key;
+                return (
+                  <React.Fragment key={sub.key}>
+                    <Pressable
+                      onPress={() => {
+                        if (sub.locked) {
+                          showToast(sub.msg, 'error');
+                          return;
+                        }
+                        setTab(sub.key);
+                      }}
+                      className={`flex-row items-center gap-1.5 px-3 py-1.5 rounded-lg border ${
+                        isSubActive
+                          ? 'bg-blue-600 border-blue-600'
+                          : sub.locked
+                          ? 'bg-slate-50 border-slate-200 opacity-60'
+                          : sub.done
+                          ? 'bg-emerald-50 border-emerald-200'
+                          : 'bg-slate-50 border-slate-200'
+                      }`}
+                    >
+                      {sub.locked ? (
+                        <Lock size={11} color="#64748B" />
+                      ) : sub.done && !isSubActive ? (
+                        <Check size={11} color="#059669" />
+                      ) : null}
+                      <Text
+                        className={`text-[11px] font-bold ${
+                          isSubActive
+                            ? 'text-white'
+                            : sub.locked
+                            ? 'text-slate-400'
+                            : sub.done
+                            ? 'text-emerald-800'
+                            : 'text-slate-700'
+                        }`}
+                      >
+                        {sub.label}
+                      </Text>
+                    </Pressable>
+                    {idx < 2 && <ArrowRight size={12} color="#CBD5E1" />}
+                  </React.Fragment>
+                );
+              })}
             </View>
           )}
         </View>
 
-        {/* Sub-Tabs */}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          <View className="flex-row gap-2">
-            {(
-              [
-                { key: 'overview', label: 'Overview & Cut-off' },
-                { key: 'workflow', label: 'Workflow Diagram' },
-                { key: 'checklist', label: 'Checklist (6 Depts)' },
-                { key: 'approvals', label: 'Approvals & Audit' },
-                { key: 'training', label: 'Training & 6-Mo Check' },
-                { key: 'docs', label: 'Rev Compare & Files' },
-              ] as const
-            ).map((t) => (
-              <Pressable
-                key={t.key}
-                onPress={() => setTab(t.key)}
-                className={`px-4 py-2.5 rounded-xl border ${
-                  tab === t.key
-                    ? 'bg-slate-900 border-slate-900'
-                    : 'bg-white border-slate-200'
-                }`}
-              >
-                <Text
-                  className={`text-xs font-bold ${
-                    tab === t.key ? 'text-white' : 'text-slate-700'
-                  }`}
-                >
-                  {t.label}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        </ScrollView>
-
-        {/* TAB: WORKFLOW DIAGRAM ("WHO DID WHAT") */}
-        {tab === 'workflow' && (
-          <WorkflowDiagram bundle={bundle} onJumpTab={(target) => setTab(target)} />
-        )}
-
-        {/* TAB 1: OVERVIEW, FEASIBILITY, DISPOSITION & CUT-OFF */}
+        {/* FORM 1 — SEC 1–4: DETAILS & FEASIBILITY */}
         {tab === 'overview' && (
           <View className="gap-4">
-            <View className="bg-white rounded-2xl border border-slate-200 p-4 gap-3">
-              <Text className="text-slate-900 font-bold text-sm">
-                1-3. Change Details & Multi-Language Record
-              </Text>
-              <View className="flex-row flex-wrap gap-2">
-                {bundle.changeTypeNames.map((name) => (
-                  <View
-                    key={name}
-                    className="bg-red-50 border border-red-200 px-3 py-1 rounded-full"
-                  >
-                    <Text className="text-xs font-semibold text-red-700">{name}</Text>
+            <View className="overflow-hidden bg-white border shadow-sm rounded-2xl border-slate-200">
+              <View className="flex-row items-center justify-between px-5 py-3.5 bg-slate-50 border-b border-slate-200">
+                <View>
+                  <Text className="text-[10px] font-bold uppercase tracking-wider text-blue-600">
+                    Form 1 • {r.formatNo} • REV {r.formatRev}
+                  </Text>
+                  <Text className="text-sm font-bold text-slate-900">
+                    1–3. Change Details &amp; Cost Summary
+                  </Text>
+                </View>
+                <View className="px-2.5 py-1 rounded-md bg-slate-900">
+                  <Text className="text-[11px] font-bold text-white">
+                    {r.costApplicable
+                      ? `INR ${Number(r.totalCostInr).toLocaleString('en-IN')}`
+                      : 'Cost Impact: N/A'}
+                  </Text>
+                </View>
+              </View>
+
+              <View className="p-5 gap-4">
+                {bundle.changeTypeNames.length > 0 && (
+                  <View className="flex-row flex-wrap gap-2">
+                    {bundle.changeTypeNames.map((name) => (
+                      <View
+                        key={name}
+                        className="px-2.5 py-1 border border-blue-200 rounded-md bg-blue-50"
+                      >
+                        <Text className="text-xs font-semibold text-blue-700">{name}</Text>
+                      </View>
+                    ))}
                   </View>
-                ))}
-              </View>
-              <Text className="text-xs text-slate-500">
-                Originator: {r.originatorName} • Customer: {r.customerName || 'Internal'} • Ref: {r.referenceText || '—'}
-              </Text>
-              {r.originalDescription ? (
-                <View className="bg-slate-50 border border-slate-200 rounded-xl p-3">
-                  <Text className="text-[11px] font-bold text-slate-500">
-                    Original ({r.originalLanguage})
-                  </Text>
-                  <Text className="text-xs text-slate-700 mt-0.5">{r.originalDescription}</Text>
+                )}
+
+                <View className="flex-row flex-wrap gap-3">
+                  {[
+                    { label: 'Originator', value: r.originatorName },
+                    { label: 'Customer', value: r.customerName || 'Internal' },
+                    { label: 'Reference / Email', value: r.referenceText || '—' },
+                    { label: 'Issue Date', value: r.issueDate },
+                    { label: 'Target Implementation', value: r.targetImplementationDate || '—' },
+                    { label: 'Actual Implementation', value: r.actualImplementationDate || '—' },
+                  ].map((item) => (
+                    <View
+                      key={item.label}
+                      className="flex-1 min-w-[175px] p-3 bg-slate-50 border border-slate-200 rounded-xl"
+                    >
+                      <Text className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        {item.label}
+                      </Text>
+                      <Text className="text-xs font-bold text-slate-900 mt-0.5" numberOfLines={1}>
+                        {item.value}
+                      </Text>
+                    </View>
+                  ))}
                 </View>
-              ) : null}
-              <Text className="text-sm text-slate-900 leading-5">{r.changeDescription}</Text>
-              <View className="flex-row flex-wrap justify-between bg-slate-50 p-3 rounded-xl">
-                <Text className="text-xs text-slate-600">Issue: {r.issueDate}</Text>
-                <Text className="text-xs text-slate-600">
-                  Target: {r.targetImplementationDate || '—'}
-                </Text>
-                <Text className="text-xs text-slate-600">
-                  Actual: {r.actualImplementationDate || '—'}
-                </Text>
-                <Text className="text-xs font-bold text-slate-900">
-                  Cost: {r.costApplicable ? `₹${Number(r.totalCostInr).toLocaleString('en-IN')}` : 'NA'}
-                </Text>
+
+                {r.originalDescription ? (
+                  <View className="p-3.5 border bg-slate-50 border-slate-200 rounded-xl">
+                    <Text className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Original Request ({r.originalLanguage})
+                    </Text>
+                    <Text className="text-xs text-slate-700 mt-1">{r.originalDescription}</Text>
+                  </View>
+                ) : null}
+
+                <View className="p-4 border border-slate-200 border-l-4 border-l-blue-600 rounded-xl bg-white">
+                  <Text className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                    Description of Change &amp; Explanation
+                  </Text>
+                  <Text className="text-sm leading-5 text-slate-900">{r.changeDescription}</Text>
+                </View>
               </View>
             </View>
 
-            <View className="bg-white rounded-2xl border border-slate-200 p-4 gap-3">
-              <Text className="text-slate-900 font-bold text-sm">
-                4. Feasibility Review & ECR Leaders
-              </Text>
-              <View className="flex-row items-center justify-between">
-                <Text className="text-xs text-slate-700">
-                  Engineering Alert Generated?
+            {/* Section 4 */}
+            <View className="overflow-hidden bg-white border shadow-sm rounded-2xl border-slate-200">
+              <View className="flex-row items-center justify-between px-5 py-3.5 bg-slate-50 border-b border-slate-200">
+                <Text className="text-sm font-bold text-slate-900">
+                  4. Feasibility Review &amp; Permission to Proceed (ECR Leaders)
                 </Text>
-                <Switch disabled={readOnly} value={engAlertGen} onValueChange={setEngAlertGen} />
-              </View>
-              <View className="flex-row items-center justify-between">
-                <Text className="text-xs text-slate-700">
-                  Customer Approval / Notification Required?
-                </Text>
-                <Switch disabled={readOnly} value={custApprReq} onValueChange={setCustApprReq} />
-              </View>
-              <View className="flex-row flex-wrap gap-2">
-                <View className={`flex-1 min-w-[180px] p-2.5 rounded-xl border ${r.leaderEngMgrSignedAt ? 'bg-sky-50 border-sky-200' : 'bg-slate-50 border-slate-200'}`}>
-                  <Text className="text-[11px] font-bold text-slate-800">
-                    Eng Mgr: {r.leaderEngMgrName || 'Umesh B'}
-                  </Text>
-                  <Text className={`text-[10px] font-semibold mt-0.5 ${r.leaderEngMgrSignedAt ? 'text-blue-700' : 'text-slate-500'}`}>
-                    {r.leaderEngMgrSignedAt ? `✓ Signed (${r.leaderEngMgrSignedAt.slice(0, 10)})` : 'Pending Approval'}
-                  </Text>
-                  {!readOnly && !r.leaderEngMgrSignedAt && (user?.role === 'ENGINEERING_MGR' || user?.role === 'ADMIN') && (
-                    <Pressable
-                      onPress={() =>
-                        qmsApi.signFeasibilityLeader(r.id, 'ENG_MGR')
-                          .then((next) => { setBundle(next); showToast('Eng Mgr signed Section 4', 'success'); })
-                          .catch((e: any) => showToast(e.message || 'Sign failed', 'error'))
-                      }
-                      className="mt-2 self-start bg-blue-600 px-3 py-1 rounded-lg"
-                    >
-                      <Text className="text-white text-[10px] font-bold">Sign as Eng Mgr</Text>
-                    </Pressable>
-                  )}
-                </View>
-                <View className={`flex-1 min-w-[180px] p-2.5 rounded-xl border ${r.leaderQaMgrSignedAt ? 'bg-sky-50 border-sky-200' : 'bg-slate-50 border-slate-200'}`}>
-                  <Text className="text-[11px] font-bold text-slate-800">
-                    QA Mgr: {r.leaderQaMgrName || 'Senthilnathan C'}
-                  </Text>
-                  <Text className={`text-[10px] font-semibold mt-0.5 ${r.leaderQaMgrSignedAt ? 'text-blue-700' : 'text-slate-500'}`}>
-                    {r.leaderQaMgrSignedAt ? `✓ Signed (${r.leaderQaMgrSignedAt.slice(0, 10)})` : 'Pending Approval'}
-                  </Text>
-                  {!readOnly && !r.leaderQaMgrSignedAt && (user?.role === 'HOD_QA' || user?.role === 'QUALITY' || user?.role === 'ADMIN') && (
-                    <Pressable
-                      onPress={() =>
-                        qmsApi.signFeasibilityLeader(r.id, 'QA_MGR')
-                          .then((next) => { setBundle(next); showToast('QA Mgr signed Section 4', 'success'); })
-                          .catch((e: any) => showToast(e.message || 'Sign failed', 'error'))
-                      }
-                      className="mt-2 self-start bg-blue-600 px-3 py-1 rounded-lg"
-                    >
-                      <Text className="text-white text-[10px] font-bold">Sign as QA Mgr</Text>
-                    </Pressable>
-                  )}
+                <View className="px-2.5 py-0.5 rounded-md bg-blue-50 border border-blue-200">
+                  <Text className="text-[10px] font-bold text-blue-700">Step 4</Text>
                 </View>
               </View>
-              <TextInput
-                editable={!readOnly}
-                value={feasibilityComments}
-                onChangeText={setFeasibilityComments}
-                multiline
-                placeholder="Feasibility review comments..."
-                className="border border-slate-300 rounded-xl p-3 text-xs bg-slate-50"
-              />
-            </View>
 
-            <View className="bg-white rounded-2xl border border-slate-200 p-4 gap-3">
-              <Text className="text-slate-900 font-bold text-sm">
-                6-7. Material Disposition & Cut-off Plan (Rules E1, E2, E3)
-              </Text>
-              <View className="flex-row flex-wrap gap-2">
-                {DISPOSITIONS.map((d) => (
-                  <Pressable
-                    key={d}
-                    disabled={readOnly}
-                    onPress={() => setDisposition(d)}
-                    className={`px-3 py-1.5 rounded-xl border ${
-                      disposition === d
-                        ? 'bg-slate-900 border-slate-900'
-                        : 'bg-slate-50 border-slate-200'
-                    }`}
-                  >
-                    <Text
-                      className={`text-xs font-semibold ${
-                        disposition === d ? 'text-white' : 'text-slate-700'
+              <View className="gap-4 p-5">
+                <View className="gap-2.5">
+                  {[
+                    {
+                      question: 'Was an Engineering Alert generated for this change?',
+                      note: "If 'yes' attach a copy of the Alert and trial results.",
+                      value: engAlertGen,
+                      onChange: setEngAlertGen,
+                    },
+                    {
+                      question: 'Is Customer approval / notification required?',
+                      note: "If 'yes' attach a copy of Customer approval request.",
+                      value: custApprReq,
+                      onChange: setCustApprReq,
+                    },
+                  ].map((q) => (
+                    <View
+                      key={q.question}
+                      className="flex-row flex-wrap items-center justify-between gap-3 p-3.5 bg-slate-50 border border-slate-200 rounded-xl"
+                    >
+                      <View className="flex-1 min-w-[220px]">
+                        <Text className="text-xs font-semibold text-slate-800">{q.question}</Text>
+                        <Text className="text-[10px] text-slate-500 mt-0.5">{q.note}</Text>
+                      </View>
+
+                      <View className="flex-row items-center gap-3">
+                        <Pressable
+                          disabled={readOnly}
+                          onPress={() => q.onChange(true)}
+                          className={`flex-row items-center gap-2 px-3 py-1.5 rounded-lg border ${
+                            q.value
+                              ? 'bg-blue-50 border-blue-500'
+                              : 'bg-white border-slate-300'
+                          }`}
+                        >
+                          <View
+                            className={`w-4 h-4 rounded items-center justify-center border ${
+                              q.value
+                                ? 'bg-blue-600 border-blue-600'
+                                : 'bg-white border-slate-400'
+                            }`}
+                          >
+                            {q.value && <Check size={11} color="#FFFFFF" />}
+                          </View>
+                          <Text
+                            className={`text-xs font-bold ${
+                              q.value ? 'text-blue-700' : 'text-slate-600'
+                            }`}
+                          >
+                            Yes
+                          </Text>
+                        </Pressable>
+
+                        <Pressable
+                          disabled={readOnly}
+                          onPress={() => q.onChange(false)}
+                          className={`flex-row items-center gap-2 px-3 py-1.5 rounded-lg border ${
+                            !q.value
+                              ? 'bg-blue-50 border-blue-500'
+                              : 'bg-white border-slate-300'
+                          }`}
+                        >
+                          <View
+                            className={`w-4 h-4 rounded items-center justify-center border ${
+                              !q.value
+                                ? 'bg-blue-600 border-blue-600'
+                                : 'bg-white border-slate-400'
+                            }`}
+                          >
+                            {!q.value && <Check size={11} color="#FFFFFF" />}
+                          </View>
+                          <Text
+                            className={`text-xs font-bold ${
+                              !q.value ? 'text-blue-700' : 'text-slate-600'
+                            }`}
+                          >
+                            No
+                          </Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  ))}
+                </View>
+
+                <View>
+                  <Text className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">
+                    ECR Leader Sign-Offs
+                  </Text>
+                  <View className="flex-row flex-wrap gap-3">
+                    {/* Engineering Manager Card */}
+                    <View
+                      className={`flex-1 min-w-[240px] p-4 rounded-xl border ${
+                        r.leaderEngMgrSignedAt
+                          ? 'bg-emerald-50/40 border-emerald-200'
+                          : 'bg-slate-50 border-slate-200'
                       }`}
                     >
-                      {d.replace(/_/g, ' ')}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-              {disposition === 'OTHER' && (
-                <TextInput
-                  editable={!readOnly}
-                  value={dispositionOther}
-                  onChangeText={setDispositionOther}
-                  placeholder="Specify other disposition..."
-                  className="border border-slate-300 rounded-xl px-3 py-2 text-xs"
-                />
-              )}
+                      <View className="flex-row items-start justify-between gap-3">
+                        <View className="flex-1">
+                          <Text className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            Engineering Manager
+                          </Text>
+                          <Text className="text-sm font-bold text-slate-900 mt-0.5">
+                            {engLeaderDisplayName}
+                          </Text>
+                          <Text
+                            className={`text-[11px] font-semibold mt-1 ${
+                              r.leaderEngMgrSignedAt ? 'text-emerald-700' : 'text-amber-700'
+                            }`}
+                          >
+                            {r.leaderEngMgrSignedAt
+                              ? `✓ Signed (${r.leaderEngMgrSignedAt.slice(0, 10)})`
+                              : 'Pending Approval'}
+                          </Text>
+                        </View>
 
-              <View className="flex-row flex-wrap gap-2.5">
-                <TextInput
-                  editable={!readOnly}
-                  value={cutoffSr}
-                  onChangeText={setCutoffSr}
-                  placeholder="Cut-off PEL Part Sr. No."
-                  className="flex-1 min-w-[150px] border border-slate-300 rounded-xl px-3 py-2 text-xs"
-                />
-                <TextInput
-                  editable={!readOnly}
-                  value={cutoffDate}
-                  onChangeText={setCutoffDate}
-                  placeholder="Cut-off Date (YYYY-MM-DD)"
-                  className="flex-1 min-w-[150px] border border-slate-300 rounded-xl px-3 py-2 text-xs"
-                />
-                <TextInput
-                  editable={!readOnly}
-                  value={wipQty}
-                  onChangeText={setWipQty}
-                  keyboardType="numeric"
-                  placeholder="Manual WIP Qty (E3)"
-                  className="flex-1 min-w-[120px] border border-slate-300 rounded-xl px-3 py-2 text-xs"
-                />
-                <TextInput
-                  editable={!readOnly}
-                  value={fgQty}
-                  onChangeText={setFgQty}
-                  keyboardType="numeric"
-                  placeholder="Manual FG Qty (E3)"
-                  className="flex-1 min-w-[120px] border border-slate-300 rounded-xl px-3 py-2 text-xs"
-                />
-              </View>
+                        {!!r.leaderEngMgrSignedAt && engLeaderSig && (
+                          <View className="items-center justify-center h-12 px-1 overflow-hidden bg-white border rounded-lg w-28 border-slate-200">
+                            <Image
+                              source={{ uri: engLeaderSig }}
+                              style={{ width: '100%', height: '100%' }}
+                              resizeMode="contain"
+                            />
+                          </View>
+                        )}
+                      </View>
 
-              {!readOnly && (
-                <View className="flex-row flex-wrap justify-between items-center pt-2 gap-2">
+                      {!readOnly &&
+                        !r.leaderEngMgrSignedAt &&
+                        (user?.role === 'ENGINEERING_MGR' || user?.role === 'ADMIN') && (
+                          <Pressable
+                            onPress={() =>
+                              qmsApi
+                                .signFeasibilityLeader(r.id, 'ENG_MGR')
+                                .then((next) => {
+                                  setBundle(next);
+                                  showToast('Eng Mgr signed Section 4', 'success');
+                                })
+                                .catch((e: any) => showToast(e.message || 'Sign failed', 'error'))
+                            }
+                            className="mt-3 self-start bg-blue-600 px-3.5 py-1.5 rounded-lg"
+                          >
+                            <Text className="text-white text-[11px] font-bold">Sign as Eng Mgr</Text>
+                          </Pressable>
+                        )}
+                    </View>
+
+                    {/* Quality Manager Card */}
+                    <View
+                      className={`flex-1 min-w-[240px] p-4 rounded-xl border ${
+                        r.leaderQaMgrSignedAt
+                          ? 'bg-emerald-50/40 border-emerald-200'
+                          : 'bg-slate-50 border-slate-200'
+                      }`}
+                    >
+                      <View className="flex-row items-start justify-between gap-3">
+                        <View className="flex-1">
+                          <Text className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            Quality Manager
+                          </Text>
+                          <Text className="text-sm font-bold text-slate-900 mt-0.5">
+                            {qaLeaderDisplayName}
+                          </Text>
+                          <Text
+                            className={`text-[11px] font-semibold mt-1 ${
+                              r.leaderQaMgrSignedAt ? 'text-emerald-700' : 'text-amber-700'
+                            }`}
+                          >
+                            {r.leaderQaMgrSignedAt
+                              ? `✓ Signed (${r.leaderQaMgrSignedAt.slice(0, 10)})`
+                              : 'Pending Approval'}
+                          </Text>
+                        </View>
+
+                        {!!r.leaderQaMgrSignedAt && qaLeaderSig && (
+                          <View className="items-center justify-center h-12 px-1 overflow-hidden bg-white border rounded-lg w-28 border-slate-200">
+                            <Image
+                              source={{ uri: qaLeaderSig }}
+                              style={{ width: '100%', height: '100%' }}
+                              resizeMode="contain"
+                            />
+                          </View>
+                        )}
+                      </View>
+
+                      {!readOnly &&
+                        !r.leaderQaMgrSignedAt &&
+                        (user?.role === 'HOD_QA' || user?.role === 'QUALITY' || user?.role === 'ADMIN') && (
+                          <Pressable
+                            onPress={() =>
+                              qmsApi
+                                .signFeasibilityLeader(r.id, 'QA_MGR')
+                                .then((next) => {
+                                  setBundle(next);
+                                  showToast('QA Mgr signed Section 4', 'success');
+                                })
+                                .catch((e: any) => showToast(e.message || 'Sign failed', 'error'))
+                            }
+                            className="mt-3 self-start bg-blue-600 px-3.5 py-1.5 rounded-lg"
+                          >
+                            <Text className="text-white text-[11px] font-bold">Sign as QA Mgr</Text>
+                          </Pressable>
+                        )}
+                    </View>
+                  </View>
+                </View>
+
+                <View>
+                  <Text className="text-xs font-semibold text-slate-700 mb-1.5">
+                    Feasibility Review Comments
+                  </Text>
+                  <TextInput
+                    editable={!readOnly}
+                    value={feasibilityComments}
+                    onChangeText={setFeasibilityComments}
+                    multiline
+                    placeholder="Feasibility review comments..."
+                    placeholderTextColor="#94A3B8"
+                    className="p-3 text-xs border border-slate-300 rounded-lg bg-white text-slate-900 min-h-[72px]"
+                  />
+                </View>
+
+                <View className="flex-row flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+                  {!readOnly ? (
+                    <Pressable
+                      onPress={() => saveOverviewChanges('Feasibility details saved')}
+                      className="flex-row items-center gap-1.5 bg-slate-900 px-4 py-2.5 rounded-lg"
+                    >
+                      <Save size={14} color="#FFFFFF" />
+                      <Text className="text-xs font-bold text-white">Save Feasibility</Text>
+                    </Pressable>
+                  ) : (
+                    <View />
+                  )}
                   <Pressable
-                    onPress={() => handleUploadAttachment('DISPOSITION_PDF')}
-                    className="flex-row items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100"
+                    onPress={() => {
+                      if (!sec4GatePassed) {
+                        showToast(
+                          'Eng Mgr & QA Mgr must approve Section 4 before moving to Step 5',
+                          'error'
+                        );
+                        return;
+                      }
+                      setTab('approvals');
+                    }}
+                    className={`flex-row items-center gap-1.5 px-4 py-2.5 rounded-lg ${
+                      sec4GatePassed ? 'bg-blue-600' : 'bg-slate-200'
+                    }`}
                   >
-                    <FileUp size={14} color="#0F172A" />
-                    <Text className="text-xs font-semibold text-slate-800">
-                      Upload Disposition PDF (E1)
+                    {!sec4GatePassed && <Lock size={13} color="#475569" />}
+                    <Text
+                      className={`text-xs font-bold ${
+                        sec4GatePassed ? 'text-white' : 'text-slate-600'
+                      }`}
+                    >
+                      {sec4GatePassed ? 'Next: 5. Approvals' : 'Pending Sec 4 Approvals'}
                     </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={saveOverviewChanges}
-                    className="bg-slate-900 px-5 py-2.5 rounded-xl"
-                  >
-                    <Text className="text-white text-xs font-bold">Save Changes</Text>
+                    {sec4GatePassed && <ArrowRight size={14} color="#FFFFFF" />}
                   </Pressable>
                 </View>
-              )}
+              </View>
             </View>
           </View>
         )}
 
-        {/* TAB 2: 6-DEPARTMENT CHECKLIST */}
-        {tab === 'checklist' && (
-          <ChecklistAccordion
-            ecrId={r.id}
-            readOnly={readOnly}
-            items={bundle.checklist}
-            complianceDocs={bundle.complianceDocs}
-            customOptions={customOptions}
-            onRefresh={load}
-          />
-        )}
-
-        {/* TAB 3: APPROVAL PANEL & SHA-256 AUDIT */}
+        {/* FORM 1 — SEC 5: APPROVAL PANEL & AUDIT LOG */}
         {tab === 'approvals' && (
           <View className="gap-4">
-            <View className="bg-white rounded-2xl border border-slate-200 p-4 gap-3">
-              <Text className="text-slate-900 font-bold text-sm">
-                5. Cross-Functional Approval Panel (Role-Enforced Approve / Reject)
-              </Text>
-              {bundle.approvals.map((slot) => {
-                const allowed = SLOT_ROLE_MAP[slot.departmentTitle] || SLOT_ROLE_MAP.Other;
-                const authorized = canSignSlot(slot.departmentTitle, originatorRole);
-                return (
-                  <View
-                    key={slot.id}
-                    className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 flex-row flex-wrap items-center justify-between gap-2"
-                  >
-                    <View className="flex-1 min-w-[200px]">
-                      <View className="flex-row items-center gap-2 flex-wrap">
-                        <Text className="text-sm font-bold text-slate-900">
-                          {slot.departmentTitle}
-                        </Text>
-                        <Text className="text-[10px] font-semibold text-slate-500 bg-white px-2 py-0.5 rounded border border-slate-200">
-                          {allowed.filter((x) => x !== 'ADMIN').join(' / ')}
-                        </Text>
-                      </View>
-                      <Text className="text-xs text-slate-500 mt-0.5">
-                        {slot.approverName
-                          ? `${slot.status === 'REJECTED' ? 'Rejected' : 'Signed'} by ${slot.approverName} • ${slot.signedAt?.slice(0, 16)}`
-                          : slot.requiredFlag
-                          ? 'Signature Required'
-                          : 'Optional / Situational cell'}
-                      </Text>
-                      {slot.comments ? (
-                        <Text className="text-xs text-slate-700 mt-0.5">
-                          Note: {slot.comments}
-                        </Text>
-                      ) : null}
-                      {slot.signatureHash && (
-                        <Text className="text-[10px] text-emerald-700 font-mono mt-0.5">
-                          {slot.signatureHash.slice(0, 36)}...
-                        </Text>
-                      )}
-                    </View>
+            <View className="overflow-hidden bg-white border shadow-sm rounded-2xl border-slate-200">
+              <View className="flex-row items-center justify-between px-5 py-3.5 bg-slate-50 border-b border-slate-200">
+                <Text className="text-sm font-bold text-slate-900">
+                  5. Cross-Functional Approval Panel (Role-Enforced Approve / Reject)
+                </Text>
+                <View className="px-2.5 py-0.5 rounded-md bg-blue-50 border border-blue-200">
+                  <Text className="text-[10px] font-bold text-blue-700">Step 5</Text>
+                </View>
+              </View>
 
-                    <View className="flex-row items-center gap-2">
-                      <StatusBadge status={slot.status} />
-                      {!readOnly && slot.status !== 'APPROVED' && (
-                        authorized ? (
-                          <Pressable
-                            onPress={() => setSignSlot(slot)}
-                            className="flex-row items-center gap-1 bg-slate-900 px-3 py-1.5 rounded-lg"
-                          >
-                            <ShieldCheck size={13} color="#FFFFFF" />
-                            <Text className="text-white text-xs font-bold">
-                              Approve / Reject
-                            </Text>
-                          </Pressable>
-                        ) : (
-                          <View className="flex-row items-center gap-1 bg-slate-200 px-2.5 py-1.5 rounded-lg">
-                            <Lock size={12} color="#475569" />
-                            <Text className="text-slate-600 text-[11px] font-semibold">
-                              Role Locked
-                            </Text>
-                          </View>
-                        )
-                      )}
+              <View className="gap-3 p-5">
+                {bundle.approvals.map((slot) => {
+                  const allowed = SLOT_ROLE_MAP[slot.departmentTitle] || SLOT_ROLE_MAP.Other;
+                  const authorized = canSignSlot(slot.departmentTitle, originatorRole);
+                  return (
+                    <View
+                      key={slot.id}
+                      className={`p-4 rounded-xl border flex-row flex-wrap items-center justify-between gap-2 ${
+                        slot.status === 'APPROVED'
+                          ? 'bg-emerald-50/40 border-emerald-200'
+                          : 'bg-slate-50 border-slate-200'
+                      }`}
+                    >
+                      <View className="flex-1 min-w-[200px]">
+                        <View className="flex-row flex-wrap items-center gap-2">
+                          <Text className="text-sm font-bold text-slate-900">
+                            {slot.departmentTitle}
+                          </Text>
+                          <Text className="text-[10px] font-semibold text-slate-500 bg-white px-2 py-0.5 rounded border border-slate-200">
+                            {allowed.filter((x) => x !== 'ADMIN').join(' / ')}
+                          </Text>
+                        </View>
+                        <Text className="text-xs text-slate-500 mt-0.5">
+                          {slot.approverName
+                            ? `${slot.status === 'REJECTED' ? 'Rejected' : 'Signed'} by ${slot.approverName} • ${slot.signedAt?.slice(0, 16)}`
+                            : slot.requiredFlag
+                            ? 'Signature Required'
+                            : 'Optional / Situational cell'}
+                        </Text>
+                        {slot.comments ? (
+                          <Text className="text-xs text-slate-700 mt-0.5">
+                            Note: {slot.comments}
+                          </Text>
+                        ) : null}
+                        {slot.signatureHash && (
+                          <Text className="text-[10px] text-emerald-700 font-mono mt-0.5">
+                            {slot.signatureHash.slice(0, 36)}...
+                          </Text>
+                        )}
+                      </View>
+
+                      <View className="flex-row items-center gap-2">
+                        <StatusBadge status={slot.status} />
+                        {!readOnly && slot.status !== 'APPROVED' && (
+                          authorized ? (
+                            <Pressable
+                              onPress={() => setSignSlot(slot)}
+                              className="flex-row items-center gap-1 bg-slate-900 px-3.5 py-1.5 rounded-lg"
+                            >
+                              <ShieldCheck size={13} color="#FFFFFF" />
+                              <Text className="text-xs font-bold text-white">Approve / Reject</Text>
+                            </Pressable>
+                          ) : (
+                            <View className="flex-row items-center gap-1 bg-slate-200 px-2.5 py-1.5 rounded-lg">
+                              <Lock size={12} color="#475569" />
+                              <Text className="text-slate-600 text-[11px] font-semibold">
+                                Role Locked
+                              </Text>
+                            </View>
+                          )
+                        )}
+                      </View>
                     </View>
-                  </View>
-                );
-              })}
+                  );
+                })}
+
+                <View className="flex-row items-center justify-between pt-3 border-t border-slate-100">
+                  <Pressable
+                    onPress={() => setTab('overview')}
+                    className="flex-row items-center gap-1.5 bg-slate-100 border border-slate-200 px-4 py-2.5 rounded-lg"
+                  >
+                    <ArrowLeft size={14} color="#334155" />
+                    <Text className="text-xs font-bold text-slate-700">Back: 1–4. Feasibility</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      if (!sec5GatePassed) {
+                        showToast(
+                          'All required Step 5 approvals must be signed before moving to Step 6–7',
+                          'error'
+                        );
+                        return;
+                      }
+                      setTab('disposition');
+                    }}
+                    className={`flex-row items-center gap-1.5 px-4 py-2.5 rounded-lg ${
+                      sec5GatePassed ? 'bg-blue-600' : 'bg-slate-200'
+                    }`}
+                  >
+                    {!sec5GatePassed && <Lock size={13} color="#475569" />}
+                    <Text
+                      className={`text-xs font-bold ${
+                        sec5GatePassed ? 'text-white' : 'text-slate-600'
+                      }`}
+                    >
+                      {sec5GatePassed
+                        ? 'Next: 6–7. Disposition & Cut-off'
+                        : 'Pending Step 5 Approvals'}
+                    </Text>
+                    {sec5GatePassed && <ArrowRight size={14} color="#FFFFFF" />}
+                  </Pressable>
+                </View>
+              </View>
             </View>
 
-            <View className="bg-white rounded-2xl border border-slate-200 p-4 gap-2">
-              <Text className="text-slate-900 font-bold text-sm">
+            <View className="gap-2.5 p-5 bg-white border shadow-sm rounded-2xl border-slate-200">
+              <Text className="text-sm font-bold text-slate-900">
                 Tamper-Evident Digital Signature Audit Log
               </Text>
               {bundle.auditLogs.length === 0 ? (
@@ -780,12 +1406,12 @@ export function EcrDetailScreen({
                 bundle.auditLogs.map((log) => (
                   <View
                     key={log.id}
-                    className="p-2.5 rounded-xl bg-slate-50 border border-slate-200"
+                    className="p-3 rounded-xl bg-slate-50 border border-slate-200"
                   >
                     <Text className="text-xs font-bold text-slate-800">
                       {log.actionType} — {log.actorName} ({log.actorRole})
                     </Text>
-                    <Text className="text-[11px] text-slate-500">{log.notes}</Text>
+                    <Text className="text-[11px] text-slate-500 mt-0.5">{log.notes}</Text>
                     <Text className="text-[10px] font-mono text-slate-400 mt-0.5">
                       Sig: {log.signatureHash}
                     </Text>
@@ -796,177 +1422,532 @@ export function EcrDetailScreen({
           </View>
         )}
 
-        {/* TAB 4: TRAINING SIGNOFF & 6-MONTH EFFECTIVENESS CHECK */}
+        {/* FORM 1 — SEC 6–7: MATERIAL DISPOSITION & CUT-OFF PLAN */}
+        {tab === 'disposition' && (
+          <View className="overflow-hidden bg-white border shadow-sm rounded-2xl border-slate-200">
+            <View className="flex-row items-center justify-between px-5 py-3.5 bg-slate-50 border-b border-slate-200">
+              <View>
+                <Text className="text-sm font-bold text-slate-900">
+                  6–7. Material Disposition &amp; Cut-off Plan
+                </Text>
+                <Text className="text-[11px] text-slate-500 mt-0.5">
+                  Rules E1, E2 • Pre-change WIP disposition &amp; cut-off traceability
+                </Text>
+              </View>
+              <View className="px-2.5 py-0.5 rounded-md bg-blue-50 border border-blue-200">
+                <Text className="text-[10px] font-bold text-blue-700">Steps 6–7</Text>
+              </View>
+            </View>
+
+            <View className="gap-4 p-5">
+              <View className="p-4 border bg-slate-50 border-slate-200 rounded-xl">
+                <Text className="mb-3 text-xs font-bold text-slate-800">
+                  Pre-Change Work-in-Process:
+                </Text>
+                <View className="flex-row flex-wrap items-center" style={{ gap: 10 }}>
+                  {DISPOSITION_OPTIONS.map((opt) => {
+                    const active = disposition === opt.value;
+                    return (
+                      <Pressable
+                        key={opt.value}
+                        disabled={readOnly}
+                        onPress={() => setDisposition(opt.value)}
+                        className={`flex-row items-center px-3 py-2 rounded-lg border ${
+                          active
+                            ? 'bg-blue-50 border-blue-500'
+                            : 'bg-white border-slate-300 hover:bg-slate-100'
+                        }`}
+                        style={{ gap: 8 }}
+                      >
+                        <View
+                          className={`w-4 h-4 rounded items-center justify-center border ${
+                            active
+                              ? 'bg-blue-600 border-blue-600'
+                              : 'bg-white border-slate-400'
+                          }`}
+                        >
+                          {active && <Check size={11} color="#FFFFFF" />}
+                        </View>
+                        <Text
+                          className={`text-xs ${
+                            active ? 'font-bold text-blue-800' : 'font-medium text-slate-700'
+                          }`}
+                        >
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+
+              {disposition === 'OTHER' && (
+                <View>
+                  <Text className="text-xs font-semibold text-slate-700 mb-1.5">
+                    Other Disposition Details
+                  </Text>
+                  <TextInput
+                    editable={!readOnly}
+                    value={dispositionOther}
+                    onChangeText={setDispositionOther}
+                    placeholder="Specify other disposition..."
+                    placeholderTextColor="#94A3B8"
+                    className="px-3.5 h-[40px] text-sm border border-slate-300 rounded-lg bg-white text-slate-900"
+                  />
+                </View>
+              )}
+
+              <View className="flex-row flex-wrap gap-3">
+                <View className="flex-1 min-w-[200px]">
+                  <Text className="text-xs font-semibold text-slate-700 mb-1.5">
+                    Cut-off PEL Part Sr. No.
+                  </Text>
+                  <TextInput
+                    editable={!readOnly}
+                    value={cutoffSr}
+                    onChangeText={setCutoffSr}
+                    placeholder="Enter serial number..."
+                    placeholderTextColor="#94A3B8"
+                    className="border border-slate-300 rounded-lg px-3.5 h-[40px] text-sm bg-white text-slate-900"
+                  />
+                </View>
+
+                <DatePickerField
+                  label="Cut-off Date"
+                  value={cutoffDate}
+                  onChange={setCutoffDate}
+                  clearable
+                  disabled={readOnly}
+                  containerClassName="flex-1 min-w-[200px]"
+                />
+              </View>
+
+              <View className="flex-row flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
+                <View className="flex-row flex-wrap items-center gap-2">
+                  <Pressable
+                    onPress={() => setTab('approvals')}
+                    className="flex-row items-center gap-1.5 bg-slate-100 border border-slate-200 px-4 py-2.5 rounded-lg"
+                  >
+                    <ArrowLeft size={14} color="#334155" />
+                    <Text className="text-xs font-bold text-slate-700">Back: 5. Approvals</Text>
+                  </Pressable>
+                  {!readOnly && (
+                    <>
+                      <Pressable
+                        onPress={() => handleUploadAttachment('DISPOSITION_PDF')}
+                        className="flex-row items-center gap-1.5 px-3.5 py-2.5 rounded-lg bg-slate-100 border border-slate-200"
+                      >
+                        <FileUp size={14} color="#0F172A" />
+                        <Text className="text-xs font-semibold text-slate-800">
+                          Upload Disposition PDF (E1)
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => saveOverviewChanges('Disposition & cut-off plan saved', true)}
+                        className="flex-row items-center gap-1.5 bg-slate-900 px-4 py-2.5 rounded-lg"
+                      >
+                        <Save size={14} color="#FFFFFF" />
+                        <Text className="text-xs font-bold text-white">Save &amp; Continue</Text>
+                      </Pressable>
+                    </>
+                  )}
+                </View>
+
+                <Pressable
+                  onPress={() => setTab('checklist')}
+                  className="flex-row items-center gap-1.5 bg-blue-600 px-4 py-2.5 rounded-lg"
+                >
+                  <Text className="text-xs font-bold text-white">
+                    Next: Form 2 (Checklist)
+                  </Text>
+                  <ArrowRight size={14} color="#FFFFFF" />
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        )}
+
+        {/* FORM 2 — STEP 8: 6-DEPARTMENT CHECKLIST */}
+        {tab === 'checklist' && (
+          <View className="gap-4">
+            <ChecklistAccordion
+              ecrId={r.id}
+              readOnly={readOnly}
+              items={bundle.checklist}
+              complianceDocs={bundle.complianceDocs}
+              customOptions={customOptions}
+              users={users}
+              plantCode={r.plantCode}
+              defaultTargetDate={r.targetImplementationDate}
+              ecrMeta={{
+                ecrNumber: r.ecrNumber,
+                issueDate: r.issueDate,
+                partName: r.partName,
+                drawingNumber: r.drawingNumber,
+                plantCode: r.plantCode,
+                formatNo: r.formatNo,
+                formatRev: r.formatRev,
+              }}
+              onRefresh={() => load(false)}
+            />
+            <View className="flex-row items-center justify-between">
+              <Pressable
+                onPress={() => setTab('disposition')}
+                className="flex-row items-center gap-1.5 bg-white border border-slate-200 px-4 py-2.5 rounded-lg shadow-sm"
+              >
+                <ArrowLeft size={14} color="#334155" />
+                <Text className="text-xs font-bold text-slate-700">
+                  Back: Form 1 (Disposition &amp; Cut-off)
+                </Text>
+              </Pressable>
+              <Pressable
+                disabled={!sec8GatePassed}
+                onPress={() => setTab('training')}
+                className={`flex-row items-center gap-1.5 px-4 py-2.5 rounded-lg shadow-sm ${
+                  sec8GatePassed ? 'bg-blue-600' : 'bg-slate-200 opacity-70'
+                }`}
+              >
+                {!sec8GatePassed && <Lock size={13} color="#475569" />}
+                <Text
+                  className={`text-xs font-bold ${
+                    sec8GatePassed ? 'text-white' : 'text-slate-600'
+                  }`}
+                >
+                  {sec8GatePassed
+                    ? 'Next: Form 3 (Training & Closure)'
+                    : 'Pending Step 8 Champion Sign-Offs'}
+                </Text>
+                {sec8GatePassed && <ArrowRight size={14} color="#FFFFFF" />}
+              </Pressable>
+            </View>
+          </View>
+        )}
+
+        {/* FORM 3 — STEP 9: TRAINING SIGNOFF & 6-MONTH EFFECTIVENESS CHECK */}
         {tab === 'training' && (
           <View className="gap-4">
-            <View className="bg-white rounded-2xl border border-slate-200 p-4 gap-3">
-              <View className="flex-row items-center justify-between">
-                <Text className="text-slate-900 font-bold text-sm">
-                  ECR Training Signoff & Skill Matrix Sync (Rules F2, F3, F4)
+            {/* Form 3 Official Document Header (Matches PDF Page 3) */}
+            <View className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm gap-2.5">
+              <View className="flex-row flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+                <View>
+                  <Text className="text-[10px] font-bold uppercase tracking-wider text-blue-600">
+                    Form 3 • Official Training Record ({r.formatNo} • REV {r.formatRev})
+                  </Text>
+                  <Text className="text-base font-extrabold text-slate-900">
+                    ECR Training Signoff
+                  </Text>
+                </View>
+                <View className="flex-row flex-wrap gap-2">
+                  <View className="px-2.5 py-1 rounded-md bg-slate-100 border border-slate-200">
+                    <Text className="text-[11px] font-bold text-slate-800">ECR #: {r.ecrNumber}</Text>
+                  </View>
+                  <View className="px-2.5 py-1 rounded-md bg-slate-100 border border-slate-200">
+                    <Text className="text-[11px] font-semibold text-slate-700">Issue: {r.issueDate}</Text>
+                  </View>
+                  <View className="px-2.5 py-1 rounded-md bg-slate-100 border border-slate-200">
+                    <Text className="text-[11px] font-semibold text-slate-700">
+                      Close: {r.closeDate || 'Pending'}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+              <View className="flex-row flex-wrap gap-4">
+                <Text className="text-xs text-slate-600">
+                  Originator: <Text className="font-semibold text-slate-900">{r.originatorName}</Text>
                 </Text>
+                <Text className="text-xs text-slate-600">
+                  Customer: <Text className="font-semibold text-slate-900">{r.customerName || 'Internal'}</Text>
+                </Text>
+                <Text className="text-xs text-slate-600">
+                  Plant: <Text className="font-semibold text-slate-900">{r.plantCode}</Text>
+                </Text>
+                <Text className="text-xs text-slate-600">
+                  Part: <Text className="font-semibold text-slate-900">{r.partName}</Text>
+                </Text>
+                <Text className="text-xs text-slate-600">
+                  Drawing #: <Text className="font-semibold text-slate-900">{r.drawingNumber || '—'}</Text>
+                </Text>
+              </View>
+            </View>
+
+            <View className="overflow-hidden bg-white border shadow-sm rounded-2xl border-slate-200">
+              <View className="flex-row items-center justify-between px-5 py-3.5 bg-slate-50 border-b border-slate-200">
+                <View>
+                  <Text className="text-sm font-bold text-slate-900">
+                    9. ECR Training Signoff (Form Page 3)
+                  </Text>
+                  <Text className="text-[11px] text-slate-500 mt-0.5">
+                    {ecrParticipantUsers.length} ECR participant(s) detected • Assign trainees, then each participant signs from Dashboard or below
+                  </Text>
+                </View>
                 <Switch
-                  disabled={readOnly}
+                  disabled={!canManageTraining}
                   value={trainingApplicable}
                   onValueChange={setTrainingApplicable}
                 />
               </View>
 
-              <View className="flex-row flex-wrap gap-2 items-center">
-                <TextInput
-                  editable={!readOnly}
-                  value={trainerName}
-                  onChangeText={setTrainerName}
-                  placeholder="Trainer Name (Rule F3)"
-                  className="flex-1 min-w-[180px] border border-slate-300 rounded-xl px-3 py-2 text-xs"
-                />
-                {!readOnly && (
-                  <Pressable
-                    onPress={() => handleUploadAttachment('TRAINING_PDF')}
-                    className="flex-row items-center gap-1.5 bg-slate-100 px-3 py-2 rounded-xl"
-                  >
-                    <FileUp size={14} color="#0F172A" />
-                    <Text className="text-xs font-semibold text-slate-800">
-                      Upload Training Form PDF
-                    </Text>
-                  </Pressable>
-                )}
-              </View>
-
-              {!readOnly && (
-                <View className="bg-slate-50 p-3 rounded-xl border border-slate-200 gap-2">
-                  <Text className="text-xs font-bold text-slate-700">
-                    Record Trained Employee (Auto-writes to Skill Matrix)
-                  </Text>
-                  <View className="flex-row flex-wrap gap-2">
-                    <TextInput
-                      value={empCode}
-                      onChangeText={setEmpCode}
-                      placeholder="Emp Code (e.g. 95295)"
-                      className="w-28 bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-xs"
-                    />
-                    <TextInput
-                      value={empName}
-                      onChangeText={setEmpName}
-                      placeholder="Employee Name"
-                      className="flex-1 min-w-[140px] bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-xs"
-                    />
-                    <TextInput
-                      value={opName}
-                      onChangeText={setOpName}
-                      placeholder="Affected Operation"
-                      className="flex-1 min-w-[150px] bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-xs"
-                    />
-                    <Pressable
-                      onPress={handleAddTrainee}
-                      className="bg-slate-900 px-4 py-2 rounded-lg flex-row items-center gap-1"
-                    >
-                      <UserCheck size={14} color="#FFFFFF" />
-                      <Text className="text-white text-xs font-bold">Record</Text>
-                    </Pressable>
-                  </View>
-                </View>
-              )}
-
-              <View className="divide-y divide-slate-100">
-                {bundle.trainingSignoffs.map((t) => (
-                  <View key={t.id} className="py-2.5 flex-row justify-between items-center">
-                    <View>
-                      <Text className="text-xs font-bold text-slate-900">
-                        {t.employeeCode} — {t.employeeName}
-                      </Text>
-                      <Text className="text-[11px] text-slate-500">
-                        {t.operationName || 'General'} • {t.trainingDate}
-                      </Text>
-                    </View>
-                    <StatusBadge status={t.signedFlag ? 'APPROVED' : 'PENDING'} />
-                  </View>
-                ))}
-              </View>
-            </View>
-
-            <View className="bg-white rounded-2xl border border-slate-200 p-4 gap-3">
-              <View className="flex-row items-center justify-between">
-                <View className="flex-row items-center gap-2">
-                  <CheckCircle2 size={18} color="#0F172A" />
-                  <Text className="text-slate-900 font-bold text-sm">
-                    6-Month Periodic Effectiveness Check (Rule F5)
-                  </Text>
-                </View>
-                {bundle.effectivenessCheck && (
-                  <StatusBadge status={bundle.effectivenessCheck.result} />
-                )}
-              </View>
-
-              {!bundle.effectivenessCheck ? (
-                <Text className="text-xs text-slate-500">
-                  Effectiveness check is automatically scheduled 6 months after formal closure.
-                </Text>
-              ) : (
-                <View className="gap-2.5">
-                  <Text className="text-xs text-slate-600">
-                    Due Date: {bundle.effectivenessCheck.dueDate} •{' '}
-                    {bundle.effectivenessCheck.observations}
-                  </Text>
-                  {bundle.effectivenessCheck.result === 'PENDING' && (
+              <View className="p-5 gap-4">
+                {/* Trainer & Form Upload Bar */}
+                <View className="flex-row flex-wrap items-center gap-2.5">
+                  <TextInput
+                    editable={canManageTraining}
+                    value={trainerName}
+                    onChangeText={setTrainerName}
+                    placeholder="Trainer Name (Rule F3 — printed on Page 3 & Skill Matrix)"
+                    placeholderTextColor="#94A3B8"
+                    className={`flex-1 min-w-[200px] border rounded-lg px-3.5 h-[40px] text-xs ${
+                      canManageTraining
+                        ? 'border-slate-300 bg-white text-slate-900'
+                        : 'border-slate-200 bg-slate-100 text-slate-600'
+                    }`}
+                  />
+                  {canManageTraining && (
                     <>
-                      <TextInput
-                        value={effObs}
-                        onChangeText={setEffObs}
-                        placeholder="Verification observations after 6 months..."
-                        className="border border-slate-300 rounded-xl px-3 py-2 text-xs"
-                      />
-                      <View className="flex-row gap-2">
-                        <Pressable
-                          onPress={() => handleEffectiveness('EFFECTIVE')}
-                          className="flex-1 bg-emerald-600 py-2.5 rounded-xl items-center"
-                        >
-                          <Text className="text-white text-xs font-bold">
-                            Mark Effective ✓
-                          </Text>
-                        </Pressable>
-                        <Pressable
-                          onPress={() => handleEffectiveness('NOT_EFFECTIVE')}
-                          className="flex-1 bg-red-600 py-2.5 rounded-xl items-center"
-                        >
-                          <Text className="text-white text-xs font-bold">
-                            Ineffective / Reopen
-                          </Text>
-                        </Pressable>
-                      </View>
+                      <Pressable
+                        onPress={() => saveOverviewChanges('Trainer details saved')}
+                        className="flex-row items-center gap-1.5 bg-slate-900 px-3.5 h-[40px] rounded-lg"
+                      >
+                        <Save size={14} color="#FFFFFF" />
+                        <Text className="text-xs font-bold text-white">Save Trainer</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => handleUploadAttachment('TRAINING_PDF')}
+                        className="flex-row items-center gap-1.5 bg-slate-100 border border-slate-200 px-3.5 h-[40px] rounded-lg"
+                      >
+                        <FileUp size={14} color="#0F172A" />
+                        <Text className="text-xs font-semibold text-slate-800">
+                          Upload Training Form PDF
+                        </Text>
+                      </Pressable>
                     </>
                   )}
                 </View>
-              )}
+
+                {/* Assign Training Form (Coordinators / Trainers Only) */}
+                {canManageTraining && (
+                  <View className="gap-3 p-4 border bg-slate-50 rounded-xl border-slate-200">
+                    <View className="flex-row flex-wrap items-center justify-between gap-2">
+                      <Text className="text-xs font-bold text-slate-800">
+                        Assign Participant for Training Signoff
+                      </Text>
+                      {unrecordedParticipantUsers.length > 0 && (
+                        <Pressable
+                          disabled={addingAllParticipants}
+                          onPress={() => handleAutoAddParticipants(false)}
+                          className="flex-row items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600"
+                        >
+                          <Sparkles size={12} color="#FFFFFF" />
+                          <Text className="text-[11px] font-bold text-white">
+                            {addingAllParticipants
+                              ? 'Assigning...'
+                              : `Assign All ECR Participants (${unrecordedParticipantUsers.length})`}
+                          </Text>
+                        </Pressable>
+                      )}
+                    </View>
+
+                    <View className="flex-row flex-wrap items-end gap-2.5">
+                      <View className="flex-1 min-w-[210px]">
+                        <Text className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                          Employ Name
+                        </Text>
+                        <Pressable
+                          onPress={() => {
+                            setTraineeQuery('');
+                            setTraineePickerOpen(true);
+                          }}
+                          className="flex-row items-center justify-between bg-white border border-slate-300 rounded-lg px-3 h-[38px]"
+                        >
+                          <Text
+                            className={`text-xs font-semibold flex-1 ${
+                              empName ? 'text-slate-900' : 'text-slate-400'
+                            }`}
+                            numberOfLines={1}
+                          >
+                            {empName || 'Select ECR participant...'}
+                          </Text>
+                          <ChevronDown size={14} color="#64748B" />
+                        </Pressable>
+                      </View>
+
+                      <View className="w-32">
+                        <Text className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                          Employ Code
+                        </Text>
+                        <TextInput
+                          value={empCode}
+                          onChangeText={setEmpCode}
+                          placeholder="Auto / Code"
+                          placeholderTextColor="#94A3B8"
+                          className="bg-white border border-slate-300 rounded-lg px-3 h-[38px] text-xs text-slate-900"
+                        />
+                      </View>
+
+                      <DatePickerField
+                        label="Training Date"
+                        value={trainingDate}
+                        onChange={setTrainingDate}
+                        compact
+                        containerClassName="w-40"
+                      />
+
+                      <Pressable
+                        onPress={() => handleAddTrainee(false)}
+                        className="flex-row items-center gap-1.5 px-3.5 h-[38px] rounded-lg bg-blue-600"
+                      >
+                        <UserCheck size={14} color="#FFFFFF" />
+                        <Text className="text-xs font-bold text-white">Send for Signoff</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => handleAddTrainee(true)}
+                        className="flex-row items-center gap-1.5 px-3.5 h-[38px] rounded-lg bg-slate-900"
+                      >
+                        <CheckCircle2 size={14} color="#FFFFFF" />
+                        <Text className="text-xs font-bold text-white">Sign Now (Operator)</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                )}
+
+                {/* PDF-Exact 5-Column Training Signoff Table */}
+                <View className="overflow-hidden border rounded-xl border-slate-200">
+                  <View className="flex-row items-center px-3 py-2.5 bg-slate-100 border-b border-slate-200">
+                    <Text className="w-24 text-[11px] font-bold uppercase text-slate-700">
+                      Employ Code
+                    </Text>
+                    <Text className="flex-1 min-w-[140px] text-[11px] font-bold uppercase text-slate-700">
+                      Employ Name
+                    </Text>
+                    <Text className="w-28 text-[11px] font-bold uppercase text-slate-700 text-center">
+                      Training Date
+                    </Text>
+                    <Text className="w-32 text-[11px] font-bold uppercase text-slate-700 text-center">
+                      Signoff
+                    </Text>
+                    <Text className="flex-1 min-w-[140px] text-[11px] font-bold uppercase text-slate-700 pl-2">
+                      Remarks
+                    </Text>
+                  </View>
+
+                  {bundle.trainingSignoffs.length === 0 ? (
+                    <Text className="py-6 text-xs text-center text-slate-400 bg-white">
+                      No training sign-off records added yet.
+                    </Text>
+                  ) : (
+                    <View className="divide-y divide-slate-100 bg-white">
+                      {bundle.trainingSignoffs.map((t) => {
+                        const matchedUser = findUserByCodeOrName(t.employeeCode, t.employeeName);
+                        const sigUri = t.signatureImage || matchedUser?.signatureImage;
+                        const canISignThisRow =
+                          !readOnly &&
+                          !t.signedFlag &&
+                          (user?.role === 'ADMIN' ||
+                            (!!user?.employeeCode &&
+                              user.employeeCode.trim().toLowerCase() ===
+                                t.employeeCode?.trim().toLowerCase()) ||
+                            user?.fullName?.trim().toLowerCase() ===
+                              t.employeeName?.trim().toLowerCase());
+
+                        return (
+                          <View key={t.id} className="flex-row items-center px-3 py-2.5">
+                            <Text className="w-24 text-xs font-semibold text-slate-700">
+                              {t.employeeCode}
+                            </Text>
+                            <Text className="flex-1 min-w-[140px] text-xs font-bold text-slate-900 pr-2">
+                              {t.employeeName}
+                            </Text>
+                            <Text className="w-28 text-xs text-center text-slate-600">
+                              {t.signedFlag ? t.trainingDate : 'Pending'}
+                            </Text>
+                            <View className="items-center justify-center w-32 h-9">
+                              {t.signedFlag ? (
+                                sigUri ? (
+                                  <Image
+                                    source={{ uri: sigUri }}
+                                    style={{ width: 96, height: 30 }}
+                                    resizeMode="contain"
+                                  />
+                                ) : (
+                                  <StatusBadge status="APPROVED" />
+                                )
+                              ) : canISignThisRow ? (
+                                <Pressable
+                                  onPress={() => handleSignTrainingRow(t.id)}
+                                  className="px-3 py-1.5 rounded-lg bg-blue-600"
+                                >
+                                  <Text className="text-[11px] font-bold text-white">Sign Off</Text>
+                                </Pressable>
+                              ) : (
+                                <StatusBadge status="PENDING" />
+                              )}
+                            </View>
+                            <View className="flex-1 min-w-[140px] pl-2">
+                              {t.signedFlag ? (
+                                <Text className="text-xs text-slate-600">{t.remarks || '-'}</Text>
+                              ) : canISignThisRow ? (
+                                <TextInput
+                                  value={rowTrainingRemarks[t.id] ?? ''}
+                                  onChangeText={(val) =>
+                                    setRowTrainingRemarks((prev) => ({ ...prev, [t.id]: val }))
+                                  }
+                                  placeholder="Enter remarks before signing..."
+                                  placeholderTextColor="#94A3B8"
+                                  className="bg-white border border-slate-300 rounded-lg px-2.5 h-[32px] text-xs text-slate-900"
+                                />
+                              ) : (
+                                <Text className="text-xs text-slate-400">-</Text>
+                              )}
+                            </View>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  )}
+                </View>
+              </View>
+            </View>
+
+            <View className="flex-row justify-start">
+              <Pressable
+                onPress={() => setTab('checklist')}
+                className="flex-row items-center gap-1.5 bg-white border border-slate-200 px-4 py-2.5 rounded-lg shadow-sm"
+              >
+                <ArrowLeft size={14} color="#334155" />
+                <Text className="text-xs font-bold text-slate-700">
+                  Back: Form 2 (Checklist)
+                </Text>
+              </Pressable>
             </View>
           </View>
         )}
 
-        {/* TAB 5: REV COMPARISON & ATTACHMENTS */}
+        {/* FORM 4 — REV COMPARISON & ATTACHMENTS */}
         {tab === 'docs' && (
           <View className="gap-4">
-            <DrawingPanel drawings={bundle.drawings || []} />
-
             <RevComparisonView
               ecrId={r.id}
               drawingNumber={r.drawingNumber || ''}
               partName={r.partName}
               comparisons={bundle.comparisons}
               readOnly={readOnly}
-              onRefresh={load}
+              onRefresh={() => load(false)}
             />
 
-            <View className="bg-white rounded-2xl border border-slate-200 p-4 gap-3">
+            <View className="gap-3 p-5 bg-white border shadow-sm rounded-2xl border-slate-200">
               <View className="flex-row flex-wrap items-center justify-between gap-2">
-                <Text className="text-slate-900 font-bold text-sm">
+                <Text className="text-sm font-bold text-slate-900">
                   ECR Attachments (Emails, Translations, Evidence — Rules B2, I4)
                 </Text>
-                <Pressable
-                  onPress={() => handleUploadAttachment('CUSTOMER_EMAIL')}
-                  className="flex-row items-center gap-1.5 bg-slate-900 px-3 py-2 rounded-xl"
-                >
-                  <FileUp size={14} color="#FFFFFF" />
-                  <Text className="text-white text-xs font-bold">Attach File</Text>
-                </Pressable>
+                {!readOnly && (
+                  <Pressable
+                    onPress={() => handleUploadAttachment('CUSTOMER_EMAIL')}
+                    className="flex-row items-center gap-1.5 bg-slate-900 px-3.5 py-2 rounded-lg"
+                  >
+                    <FileUp size={14} color="#FFFFFF" />
+                    <Text className="text-xs font-bold text-white">Attach File</Text>
+                  </Pressable>
+                )}
               </View>
 
               {bundle.attachments.length === 0 ? (
@@ -978,7 +1959,7 @@ export function EcrDetailScreen({
                   <Pressable
                     key={att.id}
                     onPress={() => Linking.openURL(qmsApi.attachmentDownloadUrl(att.id))}
-                    className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex-row justify-between items-center"
+                    className="flex-row items-center justify-between p-3 border rounded-xl bg-slate-50 border-slate-200"
                   >
                     <View>
                       <Text className="text-xs font-bold text-slate-900">{att.fileName}</Text>
@@ -986,12 +1967,20 @@ export function EcrDetailScreen({
                         {att.category} • Uploaded by {att.uploadedBy}
                       </Text>
                     </View>
-                    <Text className="text-xs font-semibold text-red-600">Download</Text>
+                    <Text className="text-xs font-semibold text-blue-600">Download</Text>
                   </Pressable>
                 ))
               )}
             </View>
           </View>
+        )}
+
+        {/* WORKFLOW DIAGRAM */}
+        {tab === 'workflow' && (
+          <WorkflowDiagram
+            bundle={bundle}
+            onJumpTab={(target) => setTab(target as DetailTab)}
+          />
         )}
       </ScrollView>
 
@@ -1003,48 +1992,179 @@ export function EcrDetailScreen({
         onSubmit={handleSign}
       />
 
+      {/* Step 9 Training Participant Picker Modal */}
+      <Modal
+        visible={traineePickerOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setTraineePickerOpen(false)}
+      >
+        <Pressable
+          className="items-center justify-center flex-1 p-4 bg-black/40"
+          onPress={() => setTraineePickerOpen(false)}
+        >
+          <Pressable
+            onPress={(e) => e.stopPropagation()}
+            className="w-full max-w-lg overflow-hidden bg-white border shadow-2xl rounded-2xl border-slate-200"
+          >
+            <View className="flex-row items-center justify-between px-5 py-3.5 bg-slate-900">
+              <View>
+                <Text className="text-sm font-bold text-white">Select Trained Employee</Text>
+                <Text className="text-[11px] text-slate-400">
+                  ECR participants shown first • Emp Code auto-fills
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => setTraineePickerOpen(false)}
+                className="p-1.5 rounded-lg bg-slate-800"
+              >
+                <X size={15} color="#CBD5E1" />
+              </Pressable>
+            </View>
+
+            <View className="p-3.5 border-b border-slate-100 bg-slate-50">
+              <View className="flex-row items-center gap-2 bg-white border border-slate-300 rounded-lg px-3 h-[38px]">
+                <Search size={14} color="#64748B" />
+                <TextInput
+                  value={traineeQuery}
+                  onChangeText={setTraineeQuery}
+                  placeholder="Search by name, employee code, or role..."
+                  placeholderTextColor="#94A3B8"
+                  className="flex-1 text-xs text-slate-900"
+                />
+              </View>
+            </View>
+
+            <ScrollView style={{ maxHeight: 340 }}>
+              {filteredEcrParticipants.length > 0 && (
+                <>
+                  <View className="px-4 py-1.5 bg-blue-50 border-b border-blue-100">
+                    <Text className="text-[10px] font-bold uppercase tracking-wider text-blue-700">
+                      Participated in this ECR ({filteredEcrParticipants.length})
+                    </Text>
+                  </View>
+                  {filteredEcrParticipants.map((u) => {
+                    const roles = participantRoleMap.get(u.fullName.trim().toLowerCase()) || [];
+                    const recorded = isAlreadyRecordedInTraining(u);
+                    return (
+                      <Pressable
+                        key={`p-${u.id}`}
+                        onPress={() => handleSelectTrainee(u)}
+                        className="flex-row items-center justify-between px-4 py-3 bg-white border-b border-slate-100 hover:bg-slate-50"
+                      >
+                        <View className="flex-1 pr-3">
+                          <View className="flex-row flex-wrap items-center gap-1.5">
+                            <Text className="text-xs font-bold text-slate-900">{u.fullName}</Text>
+                            {recorded && (
+                              <View className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200">
+                                <Text className="text-[9px] font-bold text-emerald-700">
+                                  Recorded ✓
+                                </Text>
+                              </View>
+                            )}
+                          </View>
+                          <Text className="text-[11px] text-slate-500 mt-0.5">
+                            Emp #{u.employeeCode || u.username} • {roles.join(', ')}
+                          </Text>
+                        </View>
+                        <View className="px-2 py-1 rounded bg-slate-100 border border-slate-200">
+                          <Text className="text-[10px] font-semibold text-slate-600">
+                            {u.signatureImage ? 'Sig Ready' : 'No Sig'}
+                          </Text>
+                        </View>
+                      </Pressable>
+                    );
+                  })}
+                </>
+              )}
+
+              {filteredOtherUsers.length > 0 && (
+                <>
+                  <View className="px-4 py-1.5 bg-slate-100 border-b border-slate-200">
+                    <Text className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                      Other Active Employees ({filteredOtherUsers.length})
+                    </Text>
+                  </View>
+                  {filteredOtherUsers.map((u) => (
+                    <Pressable
+                      key={`o-${u.id}`}
+                      onPress={() => handleSelectTrainee(u)}
+                      className="flex-row items-center justify-between px-4 py-2.5 bg-white border-b border-slate-100 hover:bg-slate-50"
+                    >
+                      <View className="flex-1 pr-3">
+                        <Text className="text-xs font-semibold text-slate-800">{u.fullName}</Text>
+                        <Text className="text-[11px] text-slate-500">
+                          Emp #{u.employeeCode || u.username} • {u.role} • {u.department}
+                        </Text>
+                      </View>
+                      <View className="px-2 py-1 rounded bg-slate-100 border border-slate-200">
+                        <Text className="text-[10px] font-semibold text-slate-600">
+                          {u.signatureImage ? 'Sig Ready' : 'No Sig'}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  ))}
+                </>
+              )}
+
+              {filteredEcrParticipants.length === 0 && filteredOtherUsers.length === 0 && (
+                <Text className="py-8 text-xs text-center text-slate-400">
+                  No matching active employees found.
+                </Text>
+              )}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
       <Modal
         visible={showRejectModal}
         transparent
         animationType="fade"
         onRequestClose={() => setShowRejectModal(false)}
       >
-        <View className="flex-1 bg-black/60 items-center justify-center p-4">
-          <View className="w-full max-w-md bg-white rounded-2xl p-6 border border-slate-200 gap-3">
-            <Text className="text-slate-900 font-bold text-base">
-              Reject ECR {r.ecrNumber}
-            </Text>
-            <Text className="text-xs text-slate-600">
-              Provide a clear technical or commercial reason. The ECR will move to REJECTED so the initiator can revise and resubmit.
-            </Text>
-            <TextInput
-              value={rejectReason}
-              onChangeText={setRejectReason}
-              multiline
-              placeholder="Reason for rejection..."
-              className="border border-slate-300 rounded-xl px-3 py-2.5 text-sm min-h-[80px]"
-            />
-            <View className="flex-row gap-2.5 mt-1">
-              <Pressable
-                onPress={() => setShowRejectModal(false)}
-                className="flex-1 py-2.5 rounded-xl bg-slate-100 items-center"
-              >
-                <Text className="text-slate-700 text-xs font-bold">Cancel</Text>
+        <View className="items-center justify-center flex-1 p-4 bg-black/60">
+          <View className="w-full max-w-md overflow-hidden bg-white border shadow-2xl rounded-2xl border-slate-200">
+            <View className="px-5 py-3.5 bg-red-600 flex-row items-center justify-between">
+              <Text className="text-sm font-bold text-white">Reject ECR {r.ecrNumber}</Text>
+              <Pressable onPress={() => setShowRejectModal(false)}>
+                <X size={16} color="#FFFFFF" />
               </Pressable>
-              <Pressable
-                disabled={!rejectReason.trim()}
-                onPress={() => {
-                  const reason = rejectReason.trim();
-                  setRejectReason('');
-                  setShowRejectModal(false);
-                  handleTransition('REJECTED', reason);
-                }}
-                className={`flex-1 py-2.5 rounded-xl items-center ${
-                  rejectReason.trim() ? 'bg-red-600' : 'bg-slate-300'
-                }`}
-              >
-                <Text className="text-white text-xs font-bold">Confirm Reject</Text>
-              </Pressable>
+            </View>
+            <View className="gap-3 p-5">
+              <Text className="text-xs text-slate-600">
+                Provide a clear technical or commercial reason. The ECR will move to REJECTED so the initiator can revise and resubmit.
+              </Text>
+              <TextInput
+                value={rejectReason}
+                onChangeText={setRejectReason}
+                multiline
+                placeholder="Reason for rejection..."
+                placeholderTextColor="#94A3B8"
+                className="border border-slate-300 rounded-xl px-3 py-2.5 text-sm min-h-[84px] bg-slate-50"
+              />
+              <View className="flex-row gap-2.5 mt-1">
+                <Pressable
+                  onPress={() => setShowRejectModal(false)}
+                  className="flex-1 py-2.5 rounded-lg bg-slate-100 border border-slate-200 items-center"
+                >
+                  <Text className="text-xs font-bold text-slate-700">Cancel</Text>
+                </Pressable>
+                <Pressable
+                  disabled={!rejectReason.trim()}
+                  onPress={() => {
+                    const reason = rejectReason.trim();
+                    setRejectReason('');
+                    setShowRejectModal(false);
+                    handleTransition('REJECTED', reason);
+                  }}
+                  className={`flex-1 py-2.5 rounded-lg items-center ${
+                    rejectReason.trim() ? 'bg-red-600' : 'bg-slate-300'
+                  }`}
+                >
+                  <Text className="text-xs font-bold text-white">Confirm Reject</Text>
+                </Pressable>
+              </View>
             </View>
           </View>
         </View>

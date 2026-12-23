@@ -6,8 +6,7 @@ export const STAGE_WHO_DOES_WHAT: Record<EcrStatus, string> = {
   PENDING_APPROVAL: 'Assigned Department Managers (GM / Quality Mgr / Eng Mgr / Sales / Purchase) must digitally Approve or Reject their slot.',
   IMPLEMENTATION: '6 Department Champions (HSE, Engineering, Machine Setter, Production, Quality, Purchase) execute checklist items & cut-off plan.',
   TRAINING: 'Trainer records affected operator training signoffs (syncing Skill Matrix); Plant Head only performs formal Closure.',
-  CLOSED: 'Record is formally closed & locked by SHA-256 hash. 6-month Effectiveness Check is scheduled.',
-  REJECTED: 'Rejected during review/approval. Marketing or Quality must revise details and resubmit to Feasibility.',
+  CLOSED: 'Record is formally closed & locked by SHA-256 hash.',  REJECTED: 'Rejected during review/approval. Marketing or Quality must revise details and resubmit to Feasibility.',
 };
 
 export const TRANSITION_PERMISSIONS: Record<EcrStatus, UserRole[]> = {
