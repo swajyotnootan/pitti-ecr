@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowRight,
   Building2,
+  Calendar,
   Check,
   ChevronDown,
   Lock,
@@ -15,12 +16,11 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react-native';
-import { ChangeTypeMaster, Customer, PartMaster, Plant } from '@/types/qms';
+import { ChangeTypeMaster, Customer, PartMaster, Plant, } from '@/types/qms';
 import { onPlantsChanged, qmsApi } from '@/services/qmsApi';
 import { useToast } from '@/context/ToastContext';
 import { useAuth } from '@/context/AuthContext';
-import { DatePickerField, getLocalTodayIso } from '@/components/ui/DatePickerField';
-
+import { DatePickerField, formatDisplayDate, getLocalTodayIso } from '@/components/ui/DatePickerField';
 interface NewEcrWizardScreenProps {
   selectedPlant?: string;
   onCreated: (ecrId: number) => void;
@@ -71,14 +71,15 @@ export function NewEcrWizardScreen({ selectedPlant = '', onCreated }: NewEcrWiza
   const [effectOthers, setEffectOthers] = useState('');
 
   const [costApplicable, setCostApplicable] = useState(false);
-  const [costRework, setCostRework] = useState('0');
-  const [costScrap, setCostScrap] = useState('0');
-  const [costRaw, setCostRaw] = useState('0');
-  const [costTooling, setCostTooling] = useState('0');
-  const [costRecert, setCostRecert] = useState('0');
-  const [costOther, setCostOther] = useState('0');
+    const [costRework, setCostRework] = useState('');
+  const [costScrap, setCostScrap] = useState('');
+  const [costRaw, setCostRaw] = useState('');
+  const [costTooling, setCostTooling] = useState('');
+  const [costRecert, setCostRecert] = useState('');
+  const [costOther, setCostOther] = useState('');
   const [submitting, setSubmitting] = useState(false);
-
+const [changeTypeDropdownOpen, setChangeTypeDropdownOpen] = useState(false);
+const [causeModalOpen, setCauseModalOpen] = useState(false);
   const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [editingCustomerId, setEditingCustomerId] = useState<number | null>(null);
@@ -87,6 +88,16 @@ export function NewEcrWizardScreen({ selectedPlant = '', onCreated }: NewEcrWiza
   const [custEmail, setCustEmail] = useState('');
   const [custPortal, setCustPortal] = useState('');
   const [savingCustomer, setSavingCustomer] = useState(false);
+
+  const [nextEcrNumber, setNextEcrNumber] = useState('');
+
+
+  useEffect(() => {
+  qmsApi
+    .getNextEcrNumber(issueDate)
+    .then(setNextEcrNumber)
+    .catch(() => setNextEcrNumber(`${issueDate.slice(0, 4)}-NNN`));
+}, [issueDate]);
 
     useEffect(() => {
     Promise.all([
@@ -148,6 +159,23 @@ export function NewEcrWizardScreen({ selectedPlant = '', onCreated }: NewEcrWiza
     setParts(res);
   };
 
+
+  const handleAddCause = async () => {
+  if (!newCauseName.trim()) {
+    showToast('Change cause name is required', 'error');
+    return;
+  }
+  try {
+    const created = await qmsApi.addChangeType(newCauseName.trim());
+    setChangeTypes((prev) => [...prev, created]);
+    setSelectedTypeIds((prev) => [...prev, created.id]);
+    setNewCauseName('');
+    setCauseModalOpen(false);
+    showToast('New change cause registered', 'success');
+  } catch (e: any) {
+    showToast(e.message, 'error');
+  }
+};
   const selectPart = (p: PartMaster) => {
     setPartId(p.id);
     setPartNumber(p.partNumber || '');
@@ -158,19 +186,6 @@ export function NewEcrWizardScreen({ selectedPlant = '', onCreated }: NewEcrWiza
 
   const toggleChangeType = (id: number) => {
     setSelectedTypeIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  };
-
-  const handleAddCause = async () => {
-    if (!newCauseName.trim()) return;
-    try {
-      const created = await qmsApi.addChangeType(newCauseName.trim());
-      setChangeTypes((prev) => [...prev, created]);
-      setSelectedTypeIds((prev) => [...prev, created.id]);
-      setNewCauseName('');
-      showToast('New change cause registered', 'success');
-    } catch (e: any) {
-      showToast(e.message, 'error');
-    }
   };
 
   const retrospective = !!targetDate && !!issueDate && targetDate < issueDate;
@@ -349,12 +364,13 @@ export function NewEcrWizardScreen({ selectedPlant = '', onCreated }: NewEcrWiza
         </View>
 
         {/* STEP 1 */}
-        {step === 1 && (
+
+                {step === 1 && (
           <Animated.View
             entering={FadeInRight.duration(220)}
-            className="overflow-hidden bg-white border shadow-sm rounded-2xl border-slate-200"
+            className="bg-white border shadow-sm rounded-2xl border-slate-200"
           >
-            <View className="flex-row items-center justify-between px-6 py-3.5 border-b bg-slate-50/90 border-slate-200">
+            <View className="flex-row items-center justify-between px-6 py-3.5 border-b bg-slate-50/90 border-slate-200 rounded-t-2xl">
               <View>
                 <Text className="text-sm font-bold text-slate-900">
                   1. Plant, Route & Master Part / Drawing Selection
@@ -371,6 +387,51 @@ export function NewEcrWizardScreen({ selectedPlant = '', onCreated }: NewEcrWiza
             </View>
 
             <View className="gap-4 p-6">
+
+                         {/* Read-Only Document Header Fields (ECR # & Issue Date — matching MSMFT:F:1602) */}
+           <View className="flex-row flex-wrap gap-4 pb-4 border-b border-slate-100">
+             <View className="flex-1 min-w-[230px]">
+               <View className="flex-row items-center justify-between h-6 mb-1.5">
+                 <Text className="text-xs font-semibold text-slate-700">ECR</Text>
+                 <View className="flex-row items-center gap-1 px-2 py-0.5 rounded bg-slate-100 border border-slate-200">
+                   <Lock size={10} color="#475569" />
+                   <Text className="text-[10px] font-semibold text-slate-600">
+                     Auto-Generated
+                   </Text>
+                 </View>
+               </View>
+               <View className="flex-row items-center justify-between bg-slate-50 border border-slate-300 rounded-lg px-3.5 h-[40px]">
+                 <Text className="font-mono text-sm font-bold text-slate-900">
+                   {nextEcrNumber || `${issueDate.slice(0, 4)}-...`}
+                 </Text>
+                 <Text className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                   Read Only
+                 </Text>
+               </View>
+             </View>
+
+             <View className="flex-1 min-w-[280px]">
+               <View className="flex-row items-center justify-between h-6 mb-1.5">
+                 <Text className="text-xs font-semibold text-slate-700">Issue Date</Text>
+                 <View className="flex-row items-center gap-1 px-2 py-0.5 rounded bg-slate-100 border border-slate-200">
+                   <Lock size={10} color="#475569" />
+                   <Text className="text-[10px] font-semibold text-slate-600">
+                     Read Only
+                   </Text>
+                 </View>
+               </View>
+               <View className="flex-row items-center justify-between bg-slate-50 border border-slate-300 rounded-lg px-3.5 h-[40px]">
+                 <View className="flex-row items-center gap-2">
+                   <Calendar size={14} color="#64748B" />
+                   <Text className="text-sm font-semibold text-slate-800">
+                     {formatDisplayDate(issueDate)}
+                   </Text>
+                 </View>
+                 <Text className="text-[11px] font-mono text-slate-400">{issueDate}</Text>
+               </View>
+             </View>
+           </View>
+           
               {/* Row 1: Change Source & Intake Route */}
               <View className="flex-row flex-wrap gap-4">
                 <View className="flex-1 min-w-[230px]">
@@ -437,10 +498,16 @@ export function NewEcrWizardScreen({ selectedPlant = '', onCreated }: NewEcrWiza
                 </View>
               </View>
 
-              {/* Row 2: Plant & Customer (Aligned Same-Height Enterprise Fields) */}
-              <View className="flex-row flex-wrap items-start gap-4" style={{ zIndex: 20 }}>
+                            {/* Row 2: Plant & Customer (Floating Overlay Dropdowns) */}
+              <View
+                className="flex-row flex-wrap items-start gap-4"
+                style={{ zIndex: plantDropdownOpen || customerDropdownOpen ? 50 : 10 }}
+              >
                 {/* Plant Field */}
-                <View className="flex-1 min-w-[230px]">
+                <View
+                  className="flex-1 min-w-[230px]"
+                  style={{ zIndex: plantDropdownOpen ? 60 : 10 }}
+                >
                   <View className="flex-row items-center justify-between h-6 mb-1.5">
                     <Text className="text-xs font-semibold text-slate-700">Plant</Text>
                     {selectedPlant ? (
@@ -473,7 +540,7 @@ export function NewEcrWizardScreen({ selectedPlant = '', onCreated }: NewEcrWiza
                       </View>
                     </View>
                   ) : (
-                    <>
+                    <View className="relative">
                       <Pressable
                         onPress={() => {
                           setCustomerDropdownOpen(false);
@@ -497,8 +564,11 @@ export function NewEcrWizardScreen({ selectedPlant = '', onCreated }: NewEcrWiza
                         <ChevronDown size={15} color="#64748B" />
                       </Pressable>
 
-                                            {plantDropdownOpen && (
-                        <View className="mt-1.5 bg-white border border-slate-200 rounded-xl shadow-lg">
+                      {plantDropdownOpen && (
+                        <View
+                          className="bg-white border shadow-2xl border-slate-200 rounded-xl"
+                          style={{ position: 'absolute', top: 44, left: 0, right: 0, zIndex: 100, elevation: 12 }}
+                        >
                           <ScrollView nestedScrollEnabled style={{ maxHeight: 210 }}>
                             {visiblePlants.map((p, idx) => {
                               const active = plantCode === p.code;
@@ -531,13 +601,16 @@ export function NewEcrWizardScreen({ selectedPlant = '', onCreated }: NewEcrWiza
                           </ScrollView>
                         </View>
                       )}
-                    </>
+                    </View>
                   )}
                 </View>
 
                 {/* Customer Dropdown + Add / Edit / Active-Deactivate */}
                 {changeSource === 'CUSTOMER' && (
-                  <View className="flex-1 min-w-[280px]">
+                  <View
+                    className="flex-1 min-w-[280px]"
+                    style={{ zIndex: customerDropdownOpen ? 60 : 10 }}
+                  >
                     <View className="flex-row items-center justify-between h-6 mb-1.5">
                       <Text className="text-xs font-semibold text-slate-700">Customer</Text>
                       <Pressable
@@ -549,129 +622,134 @@ export function NewEcrWizardScreen({ selectedPlant = '', onCreated }: NewEcrWiza
                       </Pressable>
                     </View>
 
-                    <Pressable
-                      onPress={() => {
-                        setPlantDropdownOpen(false);
-                        setCustomerDropdownOpen((o) => !o);
-                      }}
-                      className="flex-row items-center justify-between bg-white border border-slate-300 rounded-lg px-3 h-[40px] hover:border-blue-500"
-                    >
-                      <View className="flex-row items-center flex-1 min-w-0 gap-2 pr-2">
-                        {activeCustomerObj?.code ? (
-                          <View className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200">
-                            <Text className="text-[10px] font-bold text-slate-700">
-                              {activeCustomerObj.code}
-                            </Text>
-                          </View>
-                        ) : null}
-                        <Text
-                          className={`text-xs font-semibold flex-1 ${
-                            customerName ? 'text-slate-800' : 'text-slate-400'
-                          }`}
-                          numberOfLines={1}
+                    <View className="relative">
+                      <Pressable
+                        onPress={() => {
+                          setPlantDropdownOpen(false);
+                          setCustomerDropdownOpen((o) => !o);
+                        }}
+                        className="flex-row items-center justify-between bg-white border border-slate-300 rounded-lg px-3 h-[40px] hover:border-blue-500"
+                      >
+                        <View className="flex-row items-center flex-1 min-w-0 gap-2 pr-2">
+                          {activeCustomerObj?.code ? (
+                            <View className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200">
+                              <Text className="text-[10px] font-bold text-slate-700">
+                                {activeCustomerObj.code}
+                              </Text>
+                            </View>
+                          ) : null}
+                          <Text
+                            className={`text-xs font-semibold flex-1 ${
+                              customerName ? 'text-slate-800' : 'text-slate-400'
+                            }`}
+                            numberOfLines={1}
+                          >
+                            {customerName || 'Select customer...'}
+                          </Text>
+                        </View>
+                        <ChevronDown size={15} color="#64748B" />
+                      </Pressable>
+
+                      {customerDropdownOpen && (
+                        <View
+                          className="bg-white border shadow-2xl border-slate-200 rounded-xl"
+                          style={{ position: 'absolute', top: 44, left: 0, right: 0, zIndex: 100, elevation: 12 }}
                         >
-                          {customerName || 'Select customer...'}
-                        </Text>
-                      </View>
-                      <ChevronDown size={15} color="#64748B" />
-                    </Pressable>
-
-                                      {customerDropdownOpen && (
-                      <View className="mt-1.5 bg-white border border-slate-200 rounded-xl shadow-lg">
-                        <ScrollView nestedScrollEnabled style={{ maxHeight: 240 }}>
-                          {customers.length === 0 ? (
-                            <Text className="px-4 py-3 text-xs text-center text-slate-500">
-                              No customers loaded. Click "+ Add Customer" or check backend API.
-                            </Text>
-                          ) : (
-                            customers.map((c, idx) => {
-                              const selected = customerId === c.id;
-                              const isActive = c.active !== false;
-                              return (
-                                <Pressable
-                                  key={c.id}
-                                  onPress={() => {
-                                    if (!isActive) {
-                                      showToast(`Customer "${c.name}" is inactive. Activate it first.`, 'error');
-                                      return;
-                                    }
-                                    setCustomerId(c.id);
-                                    setCustomerName(c.name);
-                                    setCustomerDropdownOpen(false);
-                                  }}
-                                  className={`px-3 py-2 flex-row items-center justify-between ${
-                                    idx < customers.length - 1 ? 'border-b border-slate-100' : ''
-                                  } ${
-                                    !isActive
-                                      ? 'bg-slate-50 opacity-75'
-                                      : selected
-                                      ? 'bg-blue-50/70'
-                                      : 'bg-white hover:bg-slate-50'
-                                  }`}
-                                >
-                                  <View className="flex-1 pr-2">
-                                    <Text
-                                      className={`text-xs font-semibold ${
-                                        selected ? 'text-blue-700' : 'text-slate-800'
-                                      }`}
-                                      numberOfLines={1}
-                                    >
-                                      {c.name}
-                                    </Text>
-                                    <Text className="text-[10px] text-slate-400" numberOfLines={1}>
-                                      {c.code}
-                                      {c.portalName ? ` • ${c.portalName}` : ''}
-                                    </Text>
-                                  </View>
-
-                                  <View className="flex-row items-center gap-1.5">
-                                    <View
-                                      className={`px-1.5 py-0.5 rounded border ${
-                                        isActive
-                                          ? 'bg-emerald-50 border-emerald-200'
-                                          : 'bg-red-50 border-red-200'
-                                      }`}
-                                    >
+                          <ScrollView nestedScrollEnabled style={{ maxHeight: 240 }}>
+                            {customers.length === 0 ? (
+                              <Text className="px-4 py-3 text-xs text-center text-slate-500">
+                                No customers loaded. Click "+ Add Customer" or check backend API.
+                              </Text>
+                            ) : (
+                              customers.map((c, idx) => {
+                                const selected = customerId === c.id;
+                                const isActive = c.active !== false;
+                                return (
+                                  <Pressable
+                                    key={c.id}
+                                    onPress={() => {
+                                      if (!isActive) {
+                                        showToast(`Customer "${c.name}" is inactive. Activate it first.`, 'error');
+                                        return;
+                                      }
+                                      setCustomerId(c.id);
+                                      setCustomerName(c.name);
+                                      setCustomerDropdownOpen(false);
+                                    }}
+                                    className={`px-3 py-2 flex-row items-center justify-between ${
+                                      idx < customers.length - 1 ? 'border-b border-slate-100' : ''
+                                    } ${
+                                      !isActive
+                                        ? 'bg-slate-50 opacity-75'
+                                        : selected
+                                        ? 'bg-blue-50/70'
+                                        : 'bg-white hover:bg-slate-50'
+                                    }`}
+                                  >
+                                    <View className="flex-1 pr-2">
                                       <Text
-                                        className={`text-[9px] font-bold ${
-                                          isActive ? 'text-emerald-700' : 'text-red-700'
+                                        className={`text-xs font-semibold ${
+                                          selected ? 'text-blue-700' : 'text-slate-800'
                                         }`}
+                                        numberOfLines={1}
                                       >
-                                        {isActive ? 'Active' : 'Inactive'}
+                                        {c.name}
+                                      </Text>
+                                      <Text className="text-[10px] text-slate-400" numberOfLines={1}>
+                                        {c.code}
+                                        {c.portalName ? ` • ${c.portalName}` : ''}
                                       </Text>
                                     </View>
 
-                                    <Pressable
-                                      onPress={(e: any) => {
-                                        e?.stopPropagation?.();
-                                        openEditCustomerModal(c);
-                                      }}
-                                      className="items-center justify-center border rounded-lg w-7 h-7 bg-slate-100 border-slate-200"
-                                    >
-                                      <Pencil size={11} color="#334155" />
-                                    </Pressable>
+                                    <View className="flex-row items-center gap-1.5">
+                                      <View
+                                        className={`px-1.5 py-0.5 rounded border ${
+                                          isActive
+                                            ? 'bg-emerald-50 border-emerald-200'
+                                            : 'bg-red-50 border-red-200'
+                                        }`}
+                                      >
+                                        <Text
+                                          className={`text-[9px] font-bold ${
+                                            isActive ? 'text-emerald-700' : 'text-red-700'
+                                          }`}
+                                        >
+                                          {isActive ? 'Active' : 'Inactive'}
+                                        </Text>
+                                      </View>
 
-                                    <Pressable
-                                      onPress={(e: any) => {
-                                        e?.stopPropagation?.();
-                                        handleToggleCustomerActive(c);
-                                      }}
-                                      className={`w-7 h-7 rounded-lg border items-center justify-center ${
-                                        isActive
-                                          ? 'bg-amber-50 border-amber-300'
-                                          : 'bg-emerald-50 border-emerald-300'
-                                      }`}
-                                    >
-                                      <Power size={11} color={isActive ? '#B45309' : '#047857'} />
-                                    </Pressable>
-                                  </View>
-                                </Pressable>
-                              );
-                            })
-                          )}
-                        </ScrollView>
-                      </View>
-                    )}
+                                      <Pressable
+                                        onPress={(e: any) => {
+                                          e?.stopPropagation?.();
+                                          openEditCustomerModal(c);
+                                        }}
+                                        className="items-center justify-center border rounded-lg w-7 h-7 bg-slate-100 border-slate-200"
+                                      >
+                                        <Pencil size={11} color="#334155" />
+                                      </Pressable>
+
+                                      <Pressable
+                                        onPress={(e: any) => {
+                                          e?.stopPropagation?.();
+                                          handleToggleCustomerActive(c);
+                                        }}
+                                        className={`w-7 h-7 rounded-lg border items-center justify-center ${
+                                          isActive
+                                            ? 'bg-amber-50 border-amber-300'
+                                            : 'bg-emerald-50 border-emerald-300'
+                                        }`}
+                                      >
+                                        <Power size={11} color={isActive ? '#B45309' : '#047857'} />
+                                      </Pressable>
+                                    </View>
+                                  </Pressable>
+                                );
+                              })
+                            )}
+                          </ScrollView>
+                        </View>
+                      )}
+                    </View>
                   </View>
                 )}
               </View>
@@ -805,13 +883,13 @@ export function NewEcrWizardScreen({ selectedPlant = '', onCreated }: NewEcrWiza
           </Animated.View>
         )}
 
-        {/* STEP 2 */}
+                {/* STEP 2 */}
         {step === 2 && (
           <Animated.View
             entering={FadeInRight.duration(220)}
-            className="overflow-hidden bg-white border shadow-sm rounded-2xl border-slate-200"
+            className="bg-white border shadow-sm rounded-2xl border-slate-200"
           >
-            <View className="flex-row items-center justify-between px-6 py-3.5 border-b bg-slate-50/90 border-slate-200">
+            <View className="flex-row items-center justify-between px-6 py-3.5 border-b bg-slate-50/90 border-slate-200 rounded-t-2xl">
               <View>
                 <Text className="text-sm font-bold text-slate-900">
                   2. Change Types, Multi-Language Translation & Dates
@@ -828,108 +906,129 @@ export function NewEcrWizardScreen({ selectedPlant = '', onCreated }: NewEcrWiza
             </View>
 
             <View className="gap-4 p-6">
-              {/* Type of Change */}
-              <View>
-                <View className="flex-row items-center justify-between mb-2">
-                  <Text className="text-xs font-semibold text-slate-700">
-                    Type of Change
-                  </Text>
-                  <Text className="text-[10px] font-medium text-slate-400">
-                    Multi-select enabled • Rule C4
-                  </Text>
-                </View>
-                <View className="flex-row flex-wrap gap-2">
-                  {changeTypes.map((ct) => {
-                    const selected = selectedTypeIds.includes(ct.id);
-                    return (
-                      <Pressable
-                        key={ct.id}
-                        onPress={() => toggleChangeType(ct.id)}
-                        className={`flex-row items-center gap-1.5 px-3 py-1.5 rounded-lg border ${
-                          selected
-                            ? 'bg-blue-600 border-blue-600 shadow-sm'
-                            : 'bg-white border-slate-300 hover:bg-slate-50'
-                        }`}
-                      >
-                        {selected && <Check size={12} color="#FFFFFF" />}
-                        <Text
-                          className={`text-xs font-semibold ${
-                            selected ? 'text-white' : 'text-slate-700'
-                          }`}
-                        >
-                          {ct.name}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+                           {/* Type of Change (Floating Multi-Select Dropdown + Add Cause Modal Trigger) */}
+              <View style={{ zIndex: changeTypeDropdownOpen ? 100 : 10 }}>
+                <View className="flex-row items-center justify-between h-6 mb-1.5">
+                  <View className="flex-row items-center gap-2">
+                    <Text className="text-xs font-semibold text-slate-700">
+                      Type of Change
+                    </Text>
+                    <Text className="text-[10px] font-medium text-slate-400">
+                      Multi-select • Rule C4
+                    </Text>
+                  </View>
 
-                <View className="flex-row gap-2.5 mt-3">
-                  <TextInput
-                    value={newCauseName}
-                    onChangeText={setNewCauseName}
-                    placeholder="Add new change cause (Rule C1)..."
-                    placeholderTextColor="#94A3B8"
-                    className="flex-1 bg-slate-50 border border-slate-300 rounded-lg px-3.5 h-[38px] text-xs text-slate-900"
-                  />
                   <Pressable
-                    onPress={handleAddCause}
-                    className="flex-row items-center gap-1.5 bg-slate-900 px-4 h-[38px] rounded-lg"
+                    onPress={() => {
+                      setChangeTypeDropdownOpen(false);
+                      setNewCauseName('');
+                      setCauseModalOpen(true);
+                    }}
+                    className="flex-row items-center gap-1 px-2 py-0.5 rounded bg-blue-50 border border-blue-200"
                   >
-                    <Plus size={14} color="#FFFFFF" />
-                    <Text className="text-xs font-semibold text-white">Add Cause</Text>
+                    <Plus size={11} color="#2563EB" />
+                    <Text className="text-[10px] font-bold text-blue-700">Add Cause</Text>
                   </Pressable>
                 </View>
-              </View>
 
-              {/* Reference & Source Language */}
-              <View className="flex-row flex-wrap gap-4">
-                <View className="flex-1 min-w-[200px]">
-                  <Text className="text-xs font-semibold text-slate-700 mb-1.5">
-                    Reference <Text className="font-normal text-slate-400">(Email / Portal Ref)</Text>
-                  </Text>
-                  <TextInput
-                    value={referenceText}
-                    onChangeText={setReferenceText}
-                    placeholder="e.g. Fw_ Exciter Stator frame latest rev.msg"
-                    placeholderTextColor="#94A3B8"
-                    className="bg-white border border-slate-300 rounded-lg px-3.5 h-[40px] text-sm text-slate-900"
-                  />
-                </View>
-                <View className="flex-1 min-w-[160px]">
-                  <Text className="text-xs font-semibold text-slate-700 mb-1.5">
-                    Source Language <Text className="font-normal text-slate-400">(Rule B2)</Text>
-                  </Text>
-                  <TextInput
-                    value={originalLanguage}
-                    onChangeText={setOriginalLanguage}
-                    placeholder="English / German / Japanese"
-                    placeholderTextColor="#94A3B8"
-                    className="bg-white border border-slate-300 rounded-lg px-3.5 h-[40px] text-sm text-slate-900"
-                  />
+                <View className="relative" style={{ zIndex: 100 }}>
+                  <Pressable
+                    onPress={() => setChangeTypeDropdownOpen((o) => !o)}
+                    className="flex-row items-center justify-between bg-white border border-slate-300 rounded-lg px-3 h-[40px] hover:border-blue-500"
+                  >
+                    <View className="flex-row items-center flex-1 min-w-0 gap-2 pr-2">
+                      {selectedTypeIds.length > 0 ? (
+                        <>
+                          <View className="px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200">
+                            <Text className="text-[10px] font-bold text-blue-700">
+                              {selectedTypeIds.length} selected
+                            </Text>
+                          </View>
+                          <Text className="flex-1 text-xs font-semibold text-slate-800" numberOfLines={1}>
+                            {changeTypes
+                              .filter((ct) => selectedTypeIds.includes(ct.id))
+                              .map((ct) => ct.name)
+                              .join(', ')}
+                          </Text>
+                        </>
+                      ) : (
+                        <Text className="text-xs font-medium text-slate-400" numberOfLines={1}>
+                          Select type(s) of change...
+                        </Text>
+                      )}
+                    </View>
+                    <ChevronDown size={15} color="#64748B" />
+                  </Pressable>
+
+                  {changeTypeDropdownOpen && (
+                    <View
+                      className="bg-white border shadow-2xl border-slate-200 rounded-xl"
+                      style={{ position: 'absolute', top: 44, left: 0, right: 0, zIndex: 200, elevation: 16 }}
+                    >
+                      <ScrollView nestedScrollEnabled style={{ maxHeight: 230 }}>
+                        {changeTypes.length === 0 ? (
+                          <Text className="px-4 py-3 text-xs text-center text-slate-500">
+                            No change types available.
+                          </Text>
+                        ) : (
+                          changeTypes.map((ct, idx) => {
+                            const selected = selectedTypeIds.includes(ct.id);
+                            return (
+                              <Pressable
+                                key={ct.id}
+                                onPress={() => toggleChangeType(ct.id)}
+                                className={`px-3.5 py-2.5 flex-row items-center justify-between ${
+                                  idx < changeTypes.length - 1 ? 'border-b border-slate-100' : ''
+                                } ${selected ? 'bg-blue-50/70' : 'bg-white hover:bg-slate-50'}`}
+                              >
+                                <Text
+                                  className={`text-xs flex-1 pr-3 ${
+                                    selected ? 'font-bold text-blue-700' : 'font-medium text-slate-700'
+                                  }`}
+                                  numberOfLines={1}
+                                >
+                                  {ct.name}
+                                </Text>
+                                <View
+                                  className={`w-4 h-4 rounded items-center justify-center border ${
+                                    selected
+                                      ? 'bg-blue-600 border-blue-600'
+                                      : 'bg-white border-slate-300'
+                                  }`}
+                                >
+                                  {selected && <Check size={11} color="#FFFFFF" />}
+                                </View>
+                              </Pressable>
+                            );
+                          })
+                        )}
+                      </ScrollView>
+
+                      <View className="flex-row items-center justify-between px-3 py-2 border-t bg-slate-50 border-slate-100 rounded-b-xl">
+                        <Pressable
+                          onPress={() => setSelectedTypeIds([])}
+                          className="px-2 py-1 rounded"
+                        >
+                          <Text className="text-[11px] font-semibold text-slate-500">
+                            Clear ({selectedTypeIds.length})
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() => setChangeTypeDropdownOpen(false)}
+                          className="px-3 py-1 bg-blue-600 rounded-md"
+                        >
+                          <Text className="text-[11px] font-bold text-white">Done</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  )}
                 </View>
               </View>
-
-              {originalLanguage.toLowerCase() !== 'english' && (
-                <View>
-                  <Text className="text-xs font-semibold text-slate-700 mb-1.5">
-                    Original Language Drawing Text
-                  </Text>
-                  <TextInput
-                    value={originalDescription}
-                    onChangeText={setOriginalDescription}
-                    multiline
-                    placeholder="e.g. Kein Durchgangsloch..."
-                    placeholderTextColor="#94A3B8"
-                    className="bg-white border border-slate-300 rounded-lg px-3.5 py-2.5 text-sm text-slate-900 min-h-[70px]"
-                  />
-                </View>
-              )}
 
               {/* Description & Reason */}
               <View>
                 <Text className="text-xs font-semibold text-slate-700 mb-1.5">
-                  Description of Change (Translated English) <Text className="text-red-600">*</Text>
+                  Description of Change <Text className="text-red-600">*</Text>
                 </Text>
                 <TextInput
                   value={changeDescription}
@@ -1099,10 +1198,12 @@ export function NewEcrWizardScreen({ selectedPlant = '', onCreated }: NewEcrWiza
                       <Text className="text-[11px] font-semibold text-slate-600 mb-1">
                         {c.label}
                       </Text>
-                      <TextInput
+                                          <TextInput
                         value={c.val}
                         onChangeText={c.set}
                         keyboardType="numeric"
+                        placeholder="0"
+                        placeholderTextColor="#94A3B8"
                         className="bg-white border border-slate-300 rounded-lg px-3 h-[38px] text-sm text-slate-900"
                       />
                     </View>
@@ -1256,6 +1357,68 @@ export function NewEcrWizardScreen({ selectedPlant = '', onCreated }: NewEcrWiza
                       ? 'Update Customer'
                       : 'Save Customer'}
                   </Text>
+                </Pressable>
+              </View>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+            {/* Add New Change Cause Modal */}
+      <Modal
+        visible={causeModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCauseModalOpen(false)}
+      >
+        <Pressable
+          className="items-center justify-center flex-1 p-4 bg-black/40"
+          onPress={() => setCauseModalOpen(false)}
+        >
+          <Pressable
+            onPress={(e) => e.stopPropagation()}
+            className="w-full max-w-md overflow-hidden bg-white border shadow-2xl rounded-2xl border-slate-200"
+          >
+            <View className="flex-row items-center justify-between px-5 py-3.5 bg-slate-900">
+              <View>
+                <Text className="text-sm font-bold text-white">Add New Change Cause</Text>
+                <Text className="text-[10px] text-slate-400">Rule C1 • Master Cause Registry</Text>
+              </View>
+              <Pressable
+                onPress={() => setCauseModalOpen(false)}
+                className="p-1 rounded-lg bg-slate-800"
+              >
+                <X size={15} color="#CBD5E1" />
+              </Pressable>
+            </View>
+
+            <View className="gap-4 p-5">
+              <View>
+                <Text className="mb-1.5 text-xs font-semibold text-slate-700">
+                  Cause Name <Text className="text-red-600">*</Text>
+                </Text>
+                <TextInput
+                  value={newCauseName}
+                  onChangeText={setNewCauseName}
+                  placeholder="e.g. Tolerance Optimization"
+                  placeholderTextColor="#94A3B8"
+                  className="bg-white border border-slate-300 rounded-lg px-3.5 h-[40px] text-sm text-slate-900"
+                />
+              </View>
+
+              <View className="flex-row justify-end gap-2 pt-1">
+                <Pressable
+                  onPress={() => setCauseModalOpen(false)}
+                  className="px-4 py-2 border rounded-lg bg-slate-100 border-slate-200"
+                >
+                  <Text className="text-xs font-semibold text-slate-700">Cancel</Text>
+                </Pressable>
+                <Pressable
+                  onPress={handleAddCause}
+                  className="flex-row items-center gap-1.5 px-5 py-2 bg-blue-600 rounded-lg"
+                >
+                  <Plus size={14} color="#FFFFFF" />
+                  <Text className="text-xs font-bold text-white">Save Cause</Text>
                 </Pressable>
               </View>
             </View>

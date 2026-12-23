@@ -11,7 +11,7 @@ import { LoginScreen } from '@/screens/LoginScreen';
 import { DashboardScreen } from '@/screens/DashboardScreen';
 import { EcrListScreen } from '@/screens/EcrListScreen';
 import { NewEcrWizardScreen } from '@/screens/NewEcrWizardScreen';
-import { EcrDetailScreen } from '@/screens/EcrDetailScreen';
+import { DetailTab, EcrDetailScreen } from '@/screens/EcrDetailScreen';
 import { DrawingsVaultScreen } from '@/screens/DrawingsVaultScreen';
 import { SkillMatrixScreen } from '@/screens/SkillMatrixScreen';
 import { UsersScreen } from '@/screens/UsersScreen';
@@ -22,6 +22,7 @@ function QmsNavigator() {
   const { user, loading } = useAuth();
   const [route, setRoute] = useState<NavRoute>('dashboard');
   const [selectedEcrId, setSelectedEcrId] = useState<number>(1);
+  const [initialEcrTab, setInitialEcrTab] = useState<DetailTab | undefined>(undefined);
   const [selectedPlant, setSelectedPlant] = useState<string>('');
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState<
@@ -51,10 +52,11 @@ function QmsNavigator() {
     return <LoginScreen />;
   }
 
-  const openEcr = (id: number) => {
-    setSelectedEcrId(id);
-    setRoute('ecr-detail');
-  };
+  const openEcr = (id: number, targetTab?: DetailTab) => {
+  setSelectedEcrId(id);
+  setInitialEcrTab(targetTab);
+  setRoute('ecr-detail');
+};
 
   return (
     <>
@@ -84,8 +86,12 @@ function QmsNavigator() {
           <NewEcrWizardScreen selectedPlant={selectedPlant} onCreated={openEcr} />
         )}
         {route === 'ecr-detail' && (
-          <EcrDetailScreen ecrId={selectedEcrId} onBack={() => setRoute('ecrs')} />
-        )}
+  <EcrDetailScreen
+    ecrId={selectedEcrId}
+    initialTab={initialEcrTab}
+    onBack={() => setRoute('ecrs')}
+  />
+)}
         {route === 'drawings' && <DrawingsVaultScreen />}
         {route === 'skill-matrix' && <SkillMatrixScreen plantCode={selectedPlant} />}
         {route === 'forum' && <ForumScreen />}

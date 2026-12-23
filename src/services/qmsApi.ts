@@ -23,6 +23,7 @@ import {
   UserRole,
   UserSummary,
   RoleDefinition,
+  MyPendingTasksResponse,
 } from '@/types/qms';
 
 const plantListeners = new Set<() => void>();
@@ -45,11 +46,15 @@ export function onPlantsChanged(listener: () => void): () => void {
 }
 
 export const qmsApi = {
-  login: (username: string, password: string) =>
+    login: (username: string, password: string) =>
     apiRequest<{ token: string; user: UserSummary }>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ username, password }),
     }),
+  listLoginDirectory: () =>
+    apiRequest<{ username: string; fullName: string; role: string; department: string; plantCode: string }[]>(
+      '/auth/login-directory'
+    ),
   listUsers: () => apiRequest<UserSummary[]>('/auth/users'),
   listAllUsers: () => apiRequest<UserSummary[]>('/auth/users/all'),
   createUser: (payload: {
@@ -255,6 +260,12 @@ export const qmsApi = {
       body: JSON.stringify({ active }),
     }),
 
+
+      getNextEcrNumber: (issueDate?: string) =>
+    apiRequest<string>(
+      `/ecrs/next-number${issueDate ? `?issueDate=${encodeURIComponent(issueDate)}` : ''}`
+    ),
+    
   searchParts: (q = '') =>
     apiRequest<PartMaster[]>(`/master/parts?q=${encodeURIComponent(q)}`),
   createPart: (payload: {
@@ -466,4 +477,30 @@ export const qmsApi = {
   getEcrReportPdfUrl: (ecrId: number) => `${API_BASE_URL}/reports/ecr/${ecrId}/pdf`,
   getQmsSummaryPdfUrl: (plantCode?: string) =>
     `${API_BASE_URL}/reports/qms-summary/pdf${plantCode ? `?plantCode=${encodeURIComponent(plantCode)}` : ''}`,
+
+
+    getMyTasks: (plantCode?: string) =>
+    apiRequest<MyPendingTasksResponse>(
+      `/ecrs/my-tasks${plantCode ? `?plantCode=${encodeURIComponent(plantCode)}` : ''}`
+    ),
+
+  completeChecklistItem: (
+    ecrId: number,
+    itemId: number,
+    payload: { implementationDate?: string; comments?: string } = {}
+  ) =>
+    apiRequest<ChecklistItem>(`/ecrs/${ecrId}/checklist/items/${itemId}/complete`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  signTrainingSignoff: (
+    ecrId: number,
+    signoffId: number,
+    payload: { trainingDate?: string; remarks?: string } = {}
+  ) =>
+    apiRequest<TrainingSignoff>(`/ecrs/${ecrId}/training/${signoffId}/sign`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };

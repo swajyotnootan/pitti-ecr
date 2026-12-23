@@ -18,7 +18,6 @@ export function DigitalSignModal({
   onClose,
   onSubmit,
 }: DigitalSignModalProps) {
-  const [pin, setPin] = useState('');
   const [comments, setComments] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [savedSignature, setSavedSignature] = useState<string>('');
@@ -34,8 +33,7 @@ export function DigitalSignModal({
   const handleConfirm = async (decision: 'APPROVED' | 'REJECTED') => {
     setSubmitting(true);
     try {
-      await onSubmit(pin, comments, decision);
-      setPin('');
+      await onSubmit('', comments, decision);
       setComments('');
       onClose();
     } finally {
@@ -45,16 +43,16 @@ export function DigitalSignModal({
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View className="flex-1 bg-black/60 items-center justify-center p-4">
-        <View className="w-full max-w-md bg-white rounded-2xl p-6 border border-slate-200 shadow-xl">
+      <View className="items-center justify-center flex-1 p-4 bg-black/60">
+        <View className="w-full max-w-md p-6 bg-white border shadow-xl rounded-2xl border-slate-200">
           <View className="flex-row items-center justify-between mb-4">
             <View className="flex-row items-center gap-2.5">
-              <View className="w-9 h-9 rounded-xl bg-sky-50 items-center justify-center">
+              <View className="items-center justify-center w-9 h-9 rounded-xl bg-sky-50">
                 <ShieldCheck size={20} color="#2563EB" />
               </View>
               <View>
-                <Text className="text-slate-900 font-bold text-base">Electronic Signature</Text>
-                <Text className="text-slate-500 text-xs">{ecrNumber} • {departmentTitle}</Text>
+                <Text className="text-base font-bold text-slate-900">Electronic Signature</Text>
+                <Text className="text-xs text-slate-500">{ecrNumber} • {departmentTitle}</Text>
               </View>
             </View>
             <Pressable onPress={onClose} className="p-1.5 rounded-lg bg-slate-100">
@@ -62,8 +60,8 @@ export function DigitalSignModal({
             </Pressable>
           </View>
 
-          <Text className="text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-200 mb-3">
-            Per Rule D5, re-authentication binds a SHA-256 cryptographic signature hash to this ECR snapshot so any later tampering is detectable. (Demo PIN: 1234)
+          <Text className="p-3 mb-3 text-xs border text-slate-600 bg-slate-50 rounded-xl border-slate-200">
+            Your authenticated session and profile signature bind a SHA-256 cryptographic hash to this ECR snapshot so any later tampering is detectable.
           </Text>
 
           <View className="border border-slate-200 rounded-xl bg-slate-50 p-2.5 mb-3 items-center justify-center">
@@ -77,18 +75,29 @@ export function DigitalSignModal({
             )}
           </View>
 
-          <Text className="text-xs font-semibold text-slate-700 mb-1">Signature PIN or Account Password</Text>
-          <TextInput value={pin} onChangeText={setPin} secureTextEntry placeholder="Enter PIN (e.g. 1234)" className="border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm mb-3" />
-
-          <Text className="text-xs font-semibold text-slate-700 mb-1">Approval Remarks (Optional)</Text>
-          <TextInput value={comments} onChangeText={setComments} placeholder="Feasible and approved for implementation" className="border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm mb-5" />
+          <Text className="mb-1 text-xs font-semibold text-slate-700">Approval Remarks (Optional)</Text>
+          <TextInput
+            value={comments}
+            onChangeText={setComments}
+            placeholder="Feasible and approved for implementation"
+            placeholderTextColor="#94A3B8"
+            className="border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 mb-5"
+          />
 
           <View className="flex-row gap-2.5">
-            <Pressable disabled={submitting || !pin} onPress={() => handleConfirm('REJECTED')} className="flex-1 py-3 rounded-xl border border-red-300 bg-red-50 items-center">
-              <Text className="text-red-700 font-bold text-sm">Reject</Text>
+            <Pressable
+              disabled={submitting}
+              onPress={() => handleConfirm('REJECTED')}
+              className="items-center flex-1 py-3 border border-red-300 rounded-xl bg-red-50"
+            >
+              <Text className="text-sm font-bold text-red-700">Reject</Text>
             </Pressable>
-            <Pressable disabled={submitting || !pin} onPress={() => handleConfirm('APPROVED')} className={`flex-1 py-3 rounded-xl items-center ${pin ? 'bg-slate-900' : 'bg-slate-300'}`}>
-              <Text className="text-white font-bold text-sm">{submitting ? 'Signing...' : 'Sign & Approve'}</Text>
+            <Pressable
+              disabled={submitting}
+              onPress={() => handleConfirm('APPROVED')}
+              className="items-center flex-1 py-3 bg-blue-600 rounded-xl"
+            >
+              <Text className="text-sm font-bold text-white">{submitting ? 'Signing...' : 'Sign & Approve'}</Text>
             </Pressable>
           </View>
         </View>

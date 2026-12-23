@@ -17,7 +17,7 @@ import { EcrDetailBundle, EcrStatus } from '@/types/qms';
 
 interface WorkflowDiagramProps {
   bundle: EcrDetailBundle;
-  onJumpTab?: (tab: 'overview' | 'checklist' | 'approvals' | 'training' | 'docs') => void;
+ onJumpTab?: (tab: 'overview' | 'approvals' | 'disposition' | 'checklist' | 'training' | 'docs') => void;
 }
 
 const STAGE_ORDER: EcrStatus[] = [
@@ -54,7 +54,7 @@ export function WorkflowDiagram({ bundle, onJumpTab }: WorkflowDiagramProps) {
     timestamp?: string;
     state: 'done' | 'active' | 'rejected' | 'pending';
     icon: typeof FilePlus2;
-    targetTab: 'overview' | 'checklist' | 'approvals' | 'training' | 'docs';
+    targetTab: 'overview' | 'approvals' | 'disposition' | 'checklist' | 'training' | 'docs';
   }[] = [
     {
       id: 'initiate',
@@ -91,7 +91,7 @@ export function WorkflowDiagram({ bundle, onJumpTab }: WorkflowDiagramProps) {
       icon: FilePlus2,
       targetTab: 'overview',
     },
-    {
+        {
       id: 'feasibility',
       stepNum: '04',
       title: 'Feasibility Review & Permission to Proceed',
@@ -100,15 +100,14 @@ export function WorkflowDiagram({ bundle, onJumpTab }: WorkflowDiagramProps) {
         r.leaderEngMgrName || r.leaderQaMgrName
           ? `Reviewed by ${[r.leaderEngMgrName, r.leaderQaMgrName].filter(Boolean).join(' & ')}${r.engineeringAlertGenerated ? ' • Alert raised' : ''}${r.customerApprovalRequired ? ' • Customer approval required' : ''}`
           : r.feasibilityComments || 'Awaiting technical & cost impact review',
-      timestamp: r.feasibilityDate,
-      state:
-        r.status === 'FEASIBILITY_REVIEW'
-          ? 'active'
-          : isRejected
-          ? 'rejected'
-          : currentIdx > 1
-          ? 'done'
-          : 'pending',
+      timestamp: r.feasibilityDate || r.leaderEngMgrSignedAt?.slice(0, 10) || r.leaderQaMgrSignedAt?.slice(0, 10),
+      state: isRejected
+        ? 'rejected'
+        : r.leaderEngMgrSignedAt || r.leaderQaMgrSignedAt || approvedSlots.length > 0 || currentIdx > 1
+        ? 'done'
+        : r.status === 'FEASIBILITY_REVIEW'
+        ? 'active'
+        : 'pending',
       icon: Users,
       targetTab: 'overview',
     },
@@ -126,10 +125,10 @@ export function WorkflowDiagram({ bundle, onJumpTab }: WorkflowDiagramProps) {
       timestamp: approvedSlots[0]?.signedAt?.slice(0, 10),
       state: isRejected
         ? 'rejected'
-        : r.status === 'PENDING_APPROVAL'
-        ? 'active'
-        : currentIdx > 2
+        : (pendingRequiredSlots.length === 0 && approvedSlots.length > 0) || currentIdx > 2
         ? 'done'
+        : r.status === 'PENDING_APPROVAL' || r.leaderEngMgrSignedAt || r.leaderQaMgrSignedAt || approvedSlots.length > 0
+        ? 'active'
         : 'pending',
       icon: ShieldCheck,
       targetTab: 'approvals',
@@ -147,11 +146,11 @@ export function WorkflowDiagram({ bundle, onJumpTab }: WorkflowDiagramProps) {
       state:
         r.materialDisposition && r.materialDisposition !== 'NA'
           ? 'done'
-          : r.status === 'IMPLEMENTATION'
+          : (pendingRequiredSlots.length === 0 && approvedSlots.length > 0) || currentIdx >= 3
           ? 'active'
           : 'pending',
       icon: ClipboardCheck,
-      targetTab: 'overview',
+      targetTab: 'disposition',
     },
     {
       id: 'cutoff',
@@ -163,9 +162,14 @@ export function WorkflowDiagram({ bundle, onJumpTab }: WorkflowDiagramProps) {
           ? `Cut-off serial: ${r.cutoffPelPartSrNo || '—'} • Date: ${r.cutoffDate || '—'}`
           : 'Cut-off details to be entered if applicable',
       timestamp: r.cutoffDate,
-      state: r.cutoffPelPartSrNo || r.cutoffDate ? 'done' : 'pending',
+      state:
+        r.cutoffPelPartSrNo || r.cutoffDate
+          ? 'done'
+          : r.materialDisposition && r.materialDisposition !== 'NA'
+          ? 'active'
+          : 'pending',
       icon: Clock,
-      targetTab: 'overview',
+      targetTab: 'disposition',
     },
     {
       id: 'checklist',
@@ -175,10 +179,10 @@ export function WorkflowDiagram({ bundle, onJumpTab }: WorkflowDiagramProps) {
       actorLog: `${completedChecklist.length}/${applicableChecklist.length} applicable tasks completed & signed`,
       timestamp: r.actualImplementationDate,
       state:
-        r.status === 'IMPLEMENTATION'
-          ? 'active'
-          : currentIdx > 3
+        (applicableChecklist.length > 0 && completedChecklist.length === applicableChecklist.length) || currentIdx > 3
           ? 'done'
+          : currentIdx >= 3 || (r.materialDisposition && r.materialDisposition !== 'NA') || !!r.cutoffDate
+          ? 'active'
           : 'pending',
       icon: ClipboardCheck,
       targetTab: 'checklist',
@@ -216,32 +220,14 @@ export function WorkflowDiagram({ bundle, onJumpTab }: WorkflowDiagramProps) {
       state: r.status === 'CLOSED' ? 'done' : 'pending',
       icon: CheckCircle2,
       targetTab: 'training',
-    },
-    {
-      id: 'effectiveness',
-      stepNum: '11',
-      title: '6-Month Effectiveness Check',
-      owner: 'QA',
-      actorLog: bundle.effectivenessCheck
-        ? `Due ${bundle.effectivenessCheck.dueDate} • Result: ${bundle.effectivenessCheck.result}`
-        : 'Scheduled automatically on closure',
-      timestamp: bundle.effectivenessCheck?.checkedDate,
-      state:
-        bundle.effectivenessCheck?.result === 'EFFECTIVE'
-          ? 'done'
-          : bundle.effectivenessCheck?.result === 'NOT_EFFECTIVE'
-          ? 'rejected'
-          : 'pending',
-      icon: CheckCircle2,
-      targetTab: 'training',
-    },
+        },
   ];
 
   return (
     <View className="gap-3">
-      <View className="bg-slate-900 rounded-2xl p-4">
-        <Text className="text-white font-bold text-sm">
-          ECR Process Map & "Who Did What" Live Flow (11 Steps)
+      <View className="p-4 bg-slate-900 rounded-2xl">
+        <Text className="text-sm font-bold text-white">
+          ECR Process Map & "Who Did What" Live Flow (10 Steps)
         </Text>
         <Text className="text-slate-300 text-xs mt-0.5">
           Tap any node to jump to that step's controls. Owner gates are enforced on the transition buttons.
@@ -252,7 +238,7 @@ export function WorkflowDiagram({ bundle, onJumpTab }: WorkflowDiagramProps) {
         <View className="bg-red-50 border border-red-300 rounded-2xl p-3.5 flex-row items-center gap-2.5">
           <RotateCcw size={18} color="#DC2626" />
           <View className="flex-1">
-            <Text className="text-red-900 font-bold text-xs">
+            <Text className="text-xs font-bold text-red-900">
               Return-for-Rework Branch Active (REJECTED)
             </Text>
             <Text className="text-red-700 text-[11px] mt-0.5">
@@ -264,23 +250,23 @@ export function WorkflowDiagram({ bundle, onJumpTab }: WorkflowDiagramProps) {
 
       {nodes.map((node, idx) => {
         const Icon = node.icon;
-        const borderStyle =
-          node.state === 'done'
-            ? 'border-emerald-300 bg-emerald-50/40'
-            : node.state === 'active'
-            ? 'border-red-500 bg-red-50/50'
-            : node.state === 'rejected'
-            ? 'border-red-600 bg-red-50'
-            : 'border-slate-200 bg-white';
+             const borderStyle =
+       node.state === 'done'
+         ? 'border-emerald-300 bg-emerald-50/40'
+         : node.state === 'active'
+         ? 'border-blue-500 bg-blue-50/50'
+         : node.state === 'rejected'
+         ? 'border-red-600 bg-red-50'
+         : 'border-slate-200 bg-white';
 
-        const badgeColor =
-          node.state === 'done'
-            ? 'bg-emerald-600'
-            : node.state === 'active'
-            ? 'bg-red-600'
-            : node.state === 'rejected'
-            ? 'bg-red-700'
-            : 'bg-slate-300';
+     const badgeColor =
+       node.state === 'done'
+         ? 'bg-emerald-600'
+         : node.state === 'active'
+         ? 'bg-blue-600'
+         : node.state === 'rejected'
+         ? 'bg-red-700'
+         : 'bg-slate-300';
 
         return (
           <Animated.View key={node.id} entering={FadeInDown.delay(idx * 55).duration(260)}>
@@ -289,7 +275,7 @@ export function WorkflowDiagram({ bundle, onJumpTab }: WorkflowDiagramProps) {
               className={`rounded-2xl border-2 p-4 ${borderStyle}`}
             >
               <View className="flex-row items-start justify-between gap-3">
-                <View className="flex-row items-start gap-3 flex-1">
+                <View className="flex-row items-start flex-1 gap-3">
                   <View className={`w-10 h-10 rounded-xl items-center justify-center ${badgeColor}`}>
                     {node.state === 'rejected' ? (
                       <XCircle size={18} color="#FFFFFF" />
@@ -298,7 +284,7 @@ export function WorkflowDiagram({ bundle, onJumpTab }: WorkflowDiagramProps) {
                     )}
                   </View>
                   <View className="flex-1">
-                    <View className="flex-row items-center gap-2 flex-wrap">
+                    <View className="flex-row flex-wrap items-center gap-2">
                       <Text className="text-[11px] font-extrabold text-slate-400">
                         STEP {node.stepNum}
                       </Text>
@@ -309,7 +295,7 @@ export function WorkflowDiagram({ bundle, onJumpTab }: WorkflowDiagramProps) {
                     <Text className="text-[11px] font-bold text-slate-500 mt-0.5">
                       Owner: {node.owner}
                     </Text>
-                    <View className="mt-2 bg-white/90 border border-slate-200 rounded-xl px-3 py-2">
+                    <View className="px-3 py-2 mt-2 border bg-white/90 border-slate-200 rounded-xl">
                       <Text className="text-xs font-semibold text-slate-800">
                         {node.actorLog}
                       </Text>
@@ -318,28 +304,28 @@ export function WorkflowDiagram({ bundle, onJumpTab }: WorkflowDiagramProps) {
                 </View>
 
                 <View className="items-end">
-                  <View
-                    className={`px-2.5 py-1 rounded-full ${
-                      node.state === 'done'
-                        ? 'bg-emerald-100'
-                        : node.state === 'active'
-                        ? 'bg-red-100'
-                        : node.state === 'rejected'
-                        ? 'bg-red-200'
-                        : 'bg-slate-100'
-                    }`}
-                  >
-                    <Text
-                      className={`text-[10px] font-extrabold uppercase ${
-                        node.state === 'done'
-                          ? 'text-emerald-800'
-                          : node.state === 'active'
-                          ? 'text-red-700'
-                          : node.state === 'rejected'
-                          ? 'text-red-800'
-                          : 'text-slate-500'
-                      }`}
-                    >
+                                <View
+                 className={`px-2.5 py-1 rounded-full ${
+                   node.state === 'done'
+                     ? 'bg-emerald-100'
+                     : node.state === 'active'
+                     ? 'bg-blue-100'
+                     : node.state === 'rejected'
+                     ? 'bg-red-200'
+                     : 'bg-slate-100'
+                 }`}
+               >
+                 <Text
+                   className={`text-[10px] font-extrabold uppercase ${
+                     node.state === 'done'
+                       ? 'text-emerald-800'
+                       : node.state === 'active'
+                       ? 'text-blue-700'
+                       : node.state === 'rejected'
+                       ? 'text-red-800'
+                       : 'text-slate-500'
+                   }`}
+                 >
                       {node.state === 'done'
                         ? 'Completed'
                         : node.state === 'active'
