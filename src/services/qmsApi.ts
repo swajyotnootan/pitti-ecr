@@ -350,21 +350,8 @@ export const qmsApi = {
     apiRequest<EngineeringAlertLog[]>(
       `/alerts${ecrId != null ? `?ecrId=${ecrId}` : ''}`
     ),
-  publishDrawing: (payload: {
-    drawingNumber: string;
-    partNumber?: string;
-    partName: string;
-    revisionNo: string;
-    fileName: string;
-    changeSummary: string;
-    ecrId?: number;
-    sendEngineeringAlert: boolean;
-    alertRecipients?: string;
-  }) =>
-    apiRequest<ControlledDrawing>('/drawings/publish', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+  publishDrawing: (body: FormData) =>
+    apiRequest<ControlledDrawing>('/drawings/publish', { method: 'POST', body }),
     saveComparison: (
     ecrId: number,
     payload: {
@@ -389,8 +376,22 @@ export const qmsApi = {
       method: 'POST',
       body: formData,
     }),
+  uploadEcrDrawing: (ecrId: number, formData: FormData, revisionNo?: string) =>
+    apiRequest<ControlledDrawing>(
+      `/ecrs/${ecrId}/drawings${revisionNo ? `?revisionNo=${encodeURIComponent(revisionNo)}` : ''}`,
+      { method: 'POST', body: formData }
+    ),
   attachmentDownloadUrl: (attachmentId: number) =>
     `${API_BASE_URL}/attachments/${attachmentId}/download`,
+  generateSchematic: (
+    ecrId: number,
+    payload: { dimensionsJson: string; svg: string }
+  ) =>
+    apiRequest<ControlledDrawing>(`/ecrs/${ecrId}/schematics`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  drawingFileUrl: (drawingId: number) => `${API_BASE_URL}/drawings/${drawingId}/file`,
   
 
   listNotifications: () =>

@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, RefreshControl, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { Bell, FolderLock, Plus, Search } from 'lucide-react-native';
 import { ControlledDrawing, EngineeringAlertLog } from '@/types/qms';
+import * as DocumentPicker from 'expo-document-picker';
+import { openDrawing } from '@/utils/openDrawing';
 import { qmsApi } from '@/services/qmsApi';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -20,7 +22,7 @@ export function DrawingsVaultScreen() {
   const [drgNo, setDrgNo] = useState('');
   const [partName, setPartName] = useState('');
   const [revNo, setRevNo] = useState('REV-06');
-  const [fileName, setFileName] = useState('');
+  const [file, setFile] = useState<any>(null);
   const [summary, setSummary] = useState('');
   const [sendAlert, setSendAlert] = useState(true);
 
@@ -41,20 +43,20 @@ export function DrawingsVaultScreen() {
   useEffect(() => { load(); }, []);
 
   const handlePublish = async () => {
-    if (!drgNo.trim() || !partName.trim() || !fileName.trim()) return;
+    if (!drgNo.trim() || !partName.trim() || !file) return;
     try {
-      await qmsApi.publishDrawing({
-        drawingNumber: drgNo,
-        partName,
-        revisionNo: revNo,
-        fileName,
-        changeSummary: summary,
-        sendEngineeringAlert: sendAlert,
-      });
+      const form = new FormData();
+      form.append('drawingNumber', drgNo.trim());
+      form.append('partName', partName.trim());
+      form.append('revisionNo', revNo.trim());
+      form.append('changeSummary', summary);
+      form.append('sendEngineeringAlert', String(sendAlert));
+      form.append('file', Platform.OS === 'web' && file.file ? file.file : ({ uri: file.uri, name: file.name, type: file.mimeType || 'application/octet-stream' } as any));
+      await qmsApi.publishDrawing(form);
       setShowPublish(false);
       setDrgNo('');
       setPartName('');
-      setFileName('');
+      setFile(null);
       setSummary('');
       showToast('Drawing published & previous active revisions moved to OBSOLETE vault', 'success');
       load();
@@ -99,7 +101,9 @@ export function DrawingsVaultScreen() {
             <TextInput value={partName} onChangeText={setPartName} placeholder="Part Name" className="flex-1 min-w-[160px] border border-slate-300 rounded-xl px-3 py-2 text-xs" />
             <TextInput value={revNo} onChangeText={setRevNo} placeholder="Revision (e.g. REV-06)" className="w-28 border border-slate-300 rounded-xl px-3 py-2 text-xs" />
           </View>
-          <TextInput value={fileName} onChangeText={setFileName} placeholder="Controlled File Name (e.g. Andritz-3337028-REV-06.pdf)" className="border border-slate-300 rounded-xl px-3 py-2 text-xs" />
+          <Pressable onPress={async () => { const r = await DocumentPicker.getDocumentAsync({ type: '*/*' }); if (!r.canceled) setFile(r.assets[0]); }} className="border border-dashed border-slate-400 rounded-xl px-3 py-2">
+            <Text className="text-xs text-slate-700">{file ? file.name : 'Choose drawing (PDF, PNG, JPG, DXF)'}</Text>
+          </Pressable>
           <TextInput value={summary} onChangeText={setSummary} placeholder="Revision column change reason..." className="border border-slate-300 rounded-xl px-3 py-2 text-xs" />
           <View className="flex-row items-center justify-between">
             <Text className="text-xs font-semibold text-slate-700">Send Engineering Alert Mail to all concerned (Rule A2)</Text>
@@ -127,6 +131,9 @@ export function DrawingsVaultScreen() {
               <Text className="text-xs text-slate-500 mt-0.5">File: {d.fileName} • Uploaded by {d.uploadedBy}</Text>
               {d.changeSummary ? <Text className="text-xs text-slate-700 mt-1.5">{d.changeSummary}</Text> : null}
             </View>
+            <Pressable onPress={() => openDrawing(d.id, d.fileName).catch((e) => showToast(e.message, 'error'))} className="px-3 py-1.5 rounded-lg bg-slate-900">
+              <Text className="text-white text-[11px] font-bold">View</Text>
+            </Pressable>
             <StatusBadge status={d.status} />
           </View>
         </AnimatedCard>

@@ -40,6 +40,7 @@ import { WorkflowDiagram } from '@/components/ecr/WorkflowDiagram';
 import { ChecklistAccordion } from '@/components/ecr/ChecklistAccordion';
 import { DigitalSignModal } from '@/components/ecr/DigitalSignModal';
 import { RevComparisonView } from '@/components/ecr/RevComparisonView';
+import { DrawingPanel } from '@/components/ecr/DrawingPanel';
 import { generateEcrPdf } from '@/utils/ecrPdfGenerator';
 import { getStoredToken } from '@/services/apiClient';
 import { STAGE_WHO_DOES_WHAT, TRANSITION_PERMISSIONS } from '@/constants/ecrWorkflow';
@@ -943,6 +944,8 @@ export function EcrDetailScreen({
         {/* TAB 5: REV COMPARISON & ATTACHMENTS */}
         {tab === 'docs' && (
           <View className="gap-4">
+            <DrawingPanel drawings={bundle.drawings || []} />
+
             <RevComparisonView
               ecrId={r.id}
               drawingNumber={r.drawingNumber || ''}

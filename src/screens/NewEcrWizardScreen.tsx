@@ -1,11 +1,20 @@
+import { SchematicBuilder } from '@/components/ecr/SchematicBuilder';
 import React, { useEffect, useState } from 'react';
-import { Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import Animated, { FadeInRight } from 'react-native-reanimated';
-import { AlertTriangle, Check, Plus, Search } from 'lucide-react-native';
+import * as DocumentPicker from 'expo-document-picker';
+import { AlertTriangle, Check, FileUp, Plus, Search, X } from 'lucide-react-native';
 import { ChangeTypeMaster, Customer, PartMaster, Plant } from '@/types/qms';
 import { qmsApi } from '@/services/qmsApi';
 import { useToast } from '@/context/ToastContext';
 import { useAuth } from '@/context/AuthContext';
+
+type DrawingAsset = {
+  uri: string;
+  name: string;
+  mimeType: string;
+  file?: any;
+};
 
 export function NewEcrWizardScreen({ onCreated }: { onCreated: (ecrId: number) => void }) {
   const { user } = useAuth();
@@ -30,6 +39,9 @@ export function NewEcrWizardScreen({ onCreated }: { onCreated: (ecrId: number) =
   const [drawingNumber, setDrawingNumber] = useState('');
   const [partName, setPartName] = useState('');
   const [newDevelopingPart, setNewDevelopingPart] = useState(false);
+  const [schematic, setSchematic] = useState<{ dimensionsJson: string; svg: string } | null>(null);
+  const [drawingAsset, setDrawingAsset] = useState<DrawingAsset | null>(null);
+  const [proposedRevision, setProposedRevision] = useState('');
 
   const [selectedTypeIds, setSelectedTypeIds] = useState<number[]>([]);
   const [newCauseName, setNewCauseName] = useState('');
@@ -109,6 +121,35 @@ export function NewEcrWizardScreen({ onCreated }: { onCreated: (ecrId: number) =
     ? [costRework, costScrap, costRaw, costTooling, costRecert, costOther].reduce((sum, val) => sum + (parseFloat(val) || 0), 0)
     : 0;
 
+    const pickDrawing = async () => {
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({
+        type: ['application/pdf', 'image/png', 'image/jpeg'],
+        copyToCacheDirectory: true,
+      });
+      if (picked.canceled || !picked.assets?.length) return;
+      const asset = picked.assets[0];
+      setDrawingAsset({
+        uri: asset.uri,
+        name: asset.name,
+        mimeType: asset.mimeType || 'application/pdf',
+        file: (asset as any).file,
+      });
+    } catch (e: any) {
+      showToast(e.message, 'error');
+    }
+  };
+
+  const drawingFormData = (asset: DrawingAsset) => {
+    const form = new FormData();
+    if (Platform.OS === 'web' && asset.file) {
+      form.append('file', asset.file);
+    } else {
+      form.append('file', { uri: asset.uri, name: asset.name, type: asset.mimeType } as any);
+    }
+    return form;
+  };
+
   const handleSubmit = async () => {
     if (!partName.trim() || !changeDescription.trim()) {
       showToast('Part Name and Change Description are required', 'error');
@@ -149,6 +190,29 @@ export function NewEcrWizardScreen({ onCreated }: { onCreated: (ecrId: number) =
         costRecertification: parseFloat(costRecert) || 0,
         costOther: parseFloat(costOther) || 0,
       });
+
+      if (schematic) {
+        try {
+          await qmsApi.generateSchematic(bundle.record.id, schematic);
+        } catch (e: any) {
+          showToast(`ECR created, but the diagram was not saved: ${e.message}`, 'error');
+        }
+      }
+
+      if (drawingAsset) {
+        try {
+          await qmsApi.uploadEcrDrawing(
+            bundle.record.id,
+            drawingFormData(drawingAsset),
+            proposedRevision.trim() || undefined
+          );
+       } catch (e: any) {
+          showToast(
+            `ECR ${bundle.record.ecrNumber} created, but the drawing did not attach: ${e.message}`,
+            'error'
+          );
+        }
+      }
       showToast(`ECR ${bundle.record.ecrNumber} created`, 'success');
       onCreated(bundle.record.id);
     } catch (e: any) {
@@ -256,6 +320,55 @@ export function NewEcrWizardScreen({ onCreated }: { onCreated: (ecrId: number) =
               <TextInput value={partNumber} onChangeText={setPartNumber} placeholder="e.g. PEL-ESF-3337028" className="border border-slate-300 rounded-xl px-3 py-2.5 text-sm" />
             </View>
           </View>
+
+          <View className="border-t border-slate-100 pt-3 gap-2.5">
+            <View className="flex-row items-center justify-between">
+              <View className="flex-1 pr-3">
+                <Text className="text-xs font-bold text-slate-900">Drawing (optional — Rule G2)</Text>
+                <Text className="text-[11px] text-slate-500 mt-0.5">
+                  Attach the PDF, PNG or JPG you are changing. The original is stored unmodified;
+                  Engineering still publishes the controlled revision from the Drawing Vault.
+                </Text>
+              </View>
+             {drawingAsset ? (
+                <Pressable
+                  onPress={() => setDrawingAsset(null)}
+                  className="flex-row items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50"
+                >
+                  <X size={14} color="#334155" />
+                  <Text className="text-slate-700 text-xs font-semibold">Remove</Text>
+                </Pressable>
+              ) : (
+                <Pressable
+                  onPress={pickDrawing}
+                  className="flex-row items-center gap-1.5 bg-slate-900 px-3.5 py-2.5 rounded-xl"
+                >
+                  <FileUp size={14} color="#FFFFFF" />
+                  <Text className="text-white text-xs font-bold">Attach drawing</Text>
+                </Pressable>
+              )}
+            </View>
+
+            {drawingAsset ? (
+              <View className="flex-row flex-wrap items-center gap-2.5 bg-emerald-50 border border-emerald-300 rounded-xl p-3">
+                <Text className="text-xs font-bold text-emerald-900 flex-1 min-w-[160px]">
+                  {drawingAsset.name}
+                </Text>
+                <TextInput
+                  value={proposedRevision}
+                  onChangeText={setProposedRevision}
+                  placeholder="Proposed revision (e.g. REV-06)"
+                  className="w-56 border border-emerald-300 rounded-xl px-3 py-2 text-xs bg-white"
+                />
+              </View>
+            ) : (
+              <Text className="text-[11px] text-slate-400">
+                No drawing attached — the ECR will be raised on the part and drawing number above.
+              </Text>
+            )}
+          </View>
+
+          <SchematicBuilder onReady={setSchematic} />
 
           <View className="flex-row items-center justify-between bg-amber-50 border border-amber-200 rounded-xl p-3">
             <View className="flex-1 pr-3">

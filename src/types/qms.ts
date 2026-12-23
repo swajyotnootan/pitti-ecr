@@ -264,8 +264,11 @@ export interface ControlledDrawing {
   partNumber?: string;
   partName: string;
   revisionNo: string;
-  status: 'ACTIVE' | 'OBSOLETE';
+  status: 'ACTIVE' | 'OBSOLETE' | 'PROPOSED';
   fileName: string;
+  sourceType?: 'UPLOADED' | 'GENERATED';
+  illustrativeSvg?: string;
+  dimensionsJson?: string;
   contentType?: string;               // ← new
   fileSize?: number;                  // ← new
   changeSummary?: string;
@@ -324,6 +327,7 @@ export interface EcrDetailBundle {
   trainingSignoffs: TrainingSignoff[];
   effectivenessCheck?: EffectivenessCheck | null;
   comparisons: DrawingComparison[];
+  drawings: ControlledDrawing[];
   attachments: EcrAttachment[];
   alerts: EngineeringAlertLog[];
 }

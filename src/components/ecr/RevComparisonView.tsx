@@ -322,17 +322,7 @@ export function RevComparisonView({
                     Measured: {measuredMm} mm
                   </Text>
                 )}
-                <Pressable
-                  onPress={() => { setMeasureMode((m) => !m); setMeasurePts([]); }}
-                  className={`flex-row items-center gap-1.5 px-3 py-1.5 rounded-lg border ${
-                    measureMode ? 'bg-blue-600 border-blue-600' : 'bg-white border-slate-200'
-                  }`}
-                >
-                  <Ruler size={13} color={measureMode ? '#FFFFFF' : '#2563EB'} />
-                  <Text className={`text-xs font-semibold ${measureMode ? 'text-white' : 'text-slate-700'}`}>
-                    {measureMode ? 'Click 2 points...' : 'Measure (mm)'}
-                  </Text>
-                </Pressable>
+                
               </View>
             </View>
 
