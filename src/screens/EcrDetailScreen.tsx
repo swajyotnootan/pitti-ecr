@@ -54,6 +54,8 @@ import { RevComparisonView } from '@/components/ecr/RevComparisonView';
 import { generateEcrPdf } from '@/utils/ecrPdfGenerator';
 import { getStoredToken } from '@/services/apiClient';
 import { STAGE_WHO_DOES_WHAT, TRANSITION_PERMISSIONS } from '@/constants/ecrWorkflow';
+import { EcrFormPreviewModal } from '@/components/ecr/EcrFormPreviewModal';
+import { DrawingPanel } from '@/components/ecr/DrawingPanel';
 
 export type DetailTab =
   | 'overview'
