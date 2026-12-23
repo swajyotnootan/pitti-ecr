@@ -1,5 +1,5 @@
 import './global.css';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -17,6 +17,7 @@ import { SkillMatrixScreen } from '@/screens/SkillMatrixScreen';
 import { UsersScreen } from '@/screens/UsersScreen';
 import { ForumScreen } from '@/screens/ForumScreen';
 import { qmsApi } from '@/services/qmsApi';
+import { initAudioUnlockListener, playNotificationSound } from '@/utils/notificationSound';
 
 function QmsNavigator() {
   const { user, loading } = useAuth();
@@ -26,17 +27,63 @@ function QmsNavigator() {
   const [selectedPlant, setSelectedPlant] = useState<string>('');
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState<
-    { id: number; title: string; message: string; type: string; readFlag: boolean; createdAt: string }[]
+    {
+      id: number;
+      title: string;
+      message: string;
+      type: string;
+      referenceId?: number;
+      readFlag: boolean;
+      createdAt: string;
+    }[]
   >([]);
+
+  const playedLoginSoundForUserRef = useRef<number | null>(null);
+  const knownNotifIdsRef = useRef<Set<number>>(new Set());
+
+  useEffect(() => {
+    initAudioUnlockListener();
+  }, []);
 
   const refreshNotifications = () => {
     if (!user) return;
-    qmsApi.listNotifications().then(setNotifications).catch(() => {});
+    qmsApi
+      .listNotifications()
+      .then((list) => {
+        setNotifications(list);
+
+        const isFirstFetchForLogin = playedLoginSoundForUserRef.current !== user.id;
+        if (isFirstFetchForLogin) {
+          playedLoginSoundForUserRef.current = user.id;
+          knownNotifIdsRef.current = new Set(list.map((n) => n.id));
+          if (list.some((n) => !n.readFlag)) {
+            playNotificationSound();
+          }
+          return;
+        }
+
+        const hasNewUnread = list.some(
+          (n) => !n.readFlag && !knownNotifIdsRef.current.has(n.id)
+        );
+        list.forEach((n) => knownNotifIdsRef.current.add(n.id));
+        if (hasNewUnread) {
+          playNotificationSound();
+        }
+      })
+      .catch(() => {});
   };
 
   useEffect(() => {
+    if (!user) {
+      playedLoginSoundForUserRef.current = null;
+      knownNotifIdsRef.current.clear();
+      setNotifications([]);
+      return;
+    }
     refreshNotifications();
-  }, [user, route]);
+    const timer = setInterval(refreshNotifications, 15000);
+    return () => clearInterval(timer);
+  }, [user?.id, route]);
 
   const unreadCount = notifications.filter((n) => !n.readFlag).length;
 
@@ -82,8 +129,8 @@ function QmsNavigator() {
         {route === 'ecrs' && (
           <EcrListScreen plantCode={selectedPlant} onOpenEcr={openEcr} />
         )}
-        {route === 'new-ecr' && (
-          <NewEcrWizardScreen selectedPlant={selectedPlant} onCreated={openEcr} />
+              {route === 'new-ecr' && (
+          <NewEcrWizardScreen selectedPlant={selectedPlant} onCreated={() => setRoute('ecrs')} />
         )}
         {route === 'ecr-detail' && (
   <EcrDetailScreen

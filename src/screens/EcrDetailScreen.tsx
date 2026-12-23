@@ -19,7 +19,8 @@ import {
   ArrowRight,
   Check,
   CheckCircle2,
-  ChevronDown,
+    ChevronDown,
+  Eye,
   FileDown,
   FileUp,
   Lock,
@@ -50,6 +51,7 @@ import { WorkflowDiagram } from '@/components/ecr/WorkflowDiagram';
 import { ChecklistAccordion } from '@/components/ecr/ChecklistAccordion';
 import { DigitalSignModal } from '@/components/ecr/DigitalSignModal';
 import { RevComparisonView } from '@/components/ecr/RevComparisonView';
+import { EcrFormPreviewModal } from '@/components/ecr/EcrFormPreviewModal';
 import { generateEcrPdf } from '@/utils/ecrPdfGenerator';
 import { getStoredToken } from '@/services/apiClient';
 import { STAGE_WHO_DOES_WHAT, TRANSITION_PERMISSIONS } from '@/constants/ecrWorkflow';
@@ -145,10 +147,10 @@ export function EcrDetailScreen({
   const [trainingDate, setTrainingDate] = useState(getLocalTodayIso());
   const [rowTrainingRemarks, setRowTrainingRemarks] = useState<Record<number, string>>({});
   const [traineePickerOpen, setTraineePickerOpen] = useState(false);
-  const [traineeQuery, setTraineeQuery] = useState('');
-    const [addingAllParticipants, setAddingAllParticipants] = useState(false);
+    const [traineeQuery, setTraineeQuery] = useState('');
+  const [addingAllParticipants, setAddingAllParticipants] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [users, setUsers] = useState<UserSummary[]>([]);
-
   const initialLoadedForEcrRef = useRef<number | null>(null);
   const prevStatusRef = useRef<EcrStatus | null>(null);
 
@@ -265,7 +267,7 @@ export function EcrDetailScreen({
       r.status
     );
 
-  const canManageTraining =
+    const canManageTraining =
     !readOnly &&
     !!user &&
     [
@@ -277,6 +279,12 @@ export function EcrDetailScreen({
       'PLANT_HEAD',
       'ADMIN',
     ].includes(user.role);
+
+  const canAssignTraining =
+    !readOnly &&
+    !!user &&
+    ['ENGINEERING', 'ENGINEERING_MGR'].includes(user.role);
+
 
   const engLeaderSig = r.leaderEngMgrSignedAt
     ? r.leaderEngSignatureImage || engLeaderUser?.signatureImage
@@ -438,8 +446,11 @@ export function EcrDetailScreen({
         closeDate: targetStatus === 'CLOSED' ? today : undefined,
         comments,
       });
-      showToast(`ECR moved to ${targetStatus}`, 'success');
-      load();
+           showToast(`ECR moved to ${targetStatus}`, 'success');
+      await load();
+      if (targetStatus === 'CLOSED') {
+        setPreviewOpen(true);
+      }
     } catch (e: any) {
       showToast(e.message, 'error');
     }
@@ -496,7 +507,11 @@ export function EcrDetailScreen({
     }
   };
 
-  const handleSelectTrainee = (u: UserSummary) => {
+   const handleSelectTrainee = (u: UserSummary) => {
+    if (isAlreadyRecordedInTraining(u)) {
+      showToast(`${u.fullName} is already assigned to this ECR training`, 'error');
+      return;
+    }
     setEmpName(u.fullName);
     setEmpCode(u.employeeCode || u.username || String(u.id));
     setTraineePickerOpen(false);
@@ -504,8 +519,21 @@ export function EcrDetailScreen({
   };
 
   const handleAddTrainee = async (signedNow: boolean) => {
+    if (!canAssignTraining) {
+      showToast('Only Engineering or Engineering Manager can assign participants', 'error');
+      return;
+    }
     if (!empName.trim() || !empCode.trim()) {
       showToast('Please select an Employee from the dropdown', 'error');
+      return;
+    }
+    const alreadyAssigned = bundle.trainingSignoffs.some(
+      (t) =>
+        t.employeeCode?.trim().toLowerCase() === empCode.trim().toLowerCase() ||
+        t.employeeName?.trim().toLowerCase() === empName.trim().toLowerCase()
+    );
+    if (alreadyAssigned) {
+      showToast(`${empName.trim()} is already assigned to this ECR training`, 'error');
       return;
     }
     try {
@@ -535,7 +563,11 @@ export function EcrDetailScreen({
     }
   };
 
-  const handleAutoAddParticipants = async (signedNow: boolean) => {
+    const handleAutoAddParticipants = async (signedNow: boolean) => {
+    if (!canAssignTraining) {
+      showToast('Only Engineering or Engineering Manager can assign participants', 'error');
+      return;
+    }
     if (unrecordedParticipantUsers.length === 0 || addingAllParticipants) return;
     setAddingAllParticipants(true);
     try {
@@ -591,7 +623,102 @@ export function EcrDetailScreen({
     IMPLEMENTATION: { target: 'TRAINING', label: 'Move to Training Signoff' },
     TRAINING: { target: 'CLOSED', label: 'Formally Close ECR (Plant Head)' },
   };
-  const nextStep = nextActionMap[r.status];
+    const nextStep = nextActionMap[r.status];
+
+  const form1InlineStepper = (
+    <View className="flex-row flex-wrap items-center gap-1 p-1 bg-white border rounded-xl border-slate-200">
+      {[
+        {
+          key: 'overview' as DetailTab,
+          num: '1',
+          label: 'Sec 1–4 • Details',
+          done: sec4Approved,
+          locked: false,
+          msg: '',
+        },
+        {
+          key: 'approvals' as DetailTab,
+          num: '2',
+          label: 'Sec 5 • Approvals',
+          done: step5Done,
+          locked: !sec4GatePassed,
+          msg: 'Complete Section 4 leader sign-offs first',
+        },
+        {
+          key: 'disposition' as DetailTab,
+          num: '3',
+          label: 'Sec 6–7 • Cut-Off',
+          done: step67Done,
+          locked: !sec5GatePassed,
+          msg: 'Complete all Step 5 approvals first',
+        },
+      ].map((sub, idx) => {
+        const isSubActive = tab === sub.key;
+        return (
+          <React.Fragment key={sub.key}>
+            <Pressable
+              onPress={() => {
+                if (sub.locked) {
+                  showToast(sub.msg, 'error');
+                  return;
+                }
+                setTab(sub.key);
+              }}
+              className={`flex-row items-center gap-1.5 px-2.5 py-1.5 rounded-lg ${
+                isSubActive
+                  ? 'bg-blue-600'
+                  : sub.locked
+                  ? 'bg-slate-50 opacity-55'
+                  : sub.done
+                  ? 'bg-emerald-50 hover:bg-emerald-100'
+                  : 'bg-transparent hover:bg-slate-100'
+              }`}
+            >
+              <View
+                className={`w-4 h-4 rounded-full items-center justify-center ${
+                  sub.locked
+                    ? 'bg-slate-200'
+                    : sub.done && !isSubActive
+                    ? 'bg-emerald-600'
+                    : isSubActive
+                    ? 'bg-white/25'
+                    : 'bg-slate-200'
+                }`}
+              >
+                {sub.locked ? (
+                  <Lock size={9} color="#64748B" />
+                ) : sub.done && !isSubActive ? (
+                  <Check size={10} color="#FFFFFF" />
+                ) : (
+                  <Text
+                    className={`text-[9px] font-extrabold ${
+                      isSubActive ? 'text-white' : 'text-slate-600'
+                    }`}
+                  >
+                    {sub.num}
+                  </Text>
+                )}
+              </View>
+              <Text
+                className={`text-[11px] font-bold ${
+                  isSubActive
+                    ? 'text-white'
+                    : sub.locked
+                    ? 'text-slate-400'
+                    : sub.done
+                    ? 'text-emerald-800'
+                    : 'text-slate-700'
+                }`}
+              >
+                {sub.label}
+              </Text>
+            </Pressable>
+            {idx < 2 && <Text className="text-[11px] font-bold text-slate-300 px-0.5">›</Text>}
+          </React.Fragment>
+        );
+      })}
+    </View>
+  );
 
   return (
     <View className="flex-1 bg-slate-100">
@@ -630,15 +757,17 @@ export function EcrDetailScreen({
                 </View>
               </View>
 
-              <View className="flex-row flex-wrap items-center gap-2">
+                            <View className="flex-row flex-wrap items-center gap-2">
                 <StatusBadge status={r.status} />
-                <Pressable
-                  onPress={handleGeneratePdf}
-                  className="flex-row items-center gap-1.5 bg-slate-900 hover:bg-slate-800 px-3.5 py-2 rounded-lg shadow-sm"
-                >
-                  <FileDown size={14} color="#FFFFFF" />
-                  <Text className="text-xs font-bold text-white">Export 4-Page PDF</Text>
-                </Pressable>
+                {r.status === 'CLOSED' && (
+                  <Pressable
+                    onPress={() => setPreviewOpen(true)}
+                    className="flex-row items-center gap-1.5 bg-slate-900 hover:bg-slate-800 px-3.5 py-2 rounded-lg shadow-sm"
+                  >
+                    <Eye size={14} color="#FFFFFF" />
+                    <Text className="text-xs font-bold text-white">Preview Full Form</Text>
+                  </Pressable>
+                )}
 
                 {(r.status === 'FEASIBILITY_REVIEW' || r.status === 'PENDING_APPROVAL') &&
                   canRejectEcr && (
@@ -745,190 +874,120 @@ export function EcrDetailScreen({
               </View>
             )}
 
-            {r.status === 'CLOSED' && (
-              <View className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 flex-row items-center gap-2">
-                <Lock size={15} color="#059669" />
-                <Text className="flex-1 text-xs text-emerald-900">
-                  Closed on {r.closeDate} by {r.closedByName} ({r.closedByRole}) • Integrity:{' '}
-                  {r.recordIntegrityHash?.slice(0, 28)}...
-                </Text>
+                       {r.status === 'CLOSED' && (
+              <View className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 flex-row flex-wrap items-center justify-between gap-2">
+                <View className="flex-row items-center flex-1 gap-2 min-w-[240px]">
+                  <Lock size={15} color="#059669" />
+                  <Text className="flex-1 text-xs text-emerald-900">
+                    Closed on {r.closeDate} by {r.closedByName} ({r.closedByRole}) • Integrity:{' '}
+                    {r.recordIntegrityHash?.slice(0, 28)}...
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => setPreviewOpen(true)}
+                  className="flex-row items-center gap-1.5 bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 rounded-lg"
+                >
+                  <Eye size={13} color="#FFFFFF" />
+                  <Text className="text-[11px] font-bold text-white">Preview &amp; Export PDF</Text>
+                </Pressable>
               </View>
             )}
           </View>
         </View>
 
-        {/* MNC 4-Form Document Switcher (Matches 4-Page Official PDF) */}
-        <View className="gap-2">
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <View className="flex-row gap-2 p-1.5 bg-white border shadow-sm border-slate-200 rounded-xl">
-              {[
-                {
-                  key: 'form1',
-                  label: 'Form 1 • ECR & Cut-Off (Sec 1–7)',
-                  active: tab === 'overview' || tab === 'approvals' || tab === 'disposition',
-                  done: sec5GatePassed && step67Done,
-                  locked: false,
-                  lockMsg: '',
-                  targetTab: 'overview' as DetailTab,
-                },
-                {
-                  key: 'form2',
-                  label: 'Form 2 • Implementation Checklist',
-                  active: tab === 'checklist',
-                  done: step8Done,
-                  locked: !sec5GatePassed,
-                  lockMsg: !sec4GatePassed
-                    ? 'Complete Section 4 approvals (Eng Mgr & QA Mgr) first'
-                    : 'All required Step 5 approvals must be signed before Form 2',
-                  targetTab: 'checklist' as DetailTab,
-                },
-                {
-                  key: 'form3',
-                  label: 'Form 3 • Training Signoff & Closure',
-                  active: tab === 'training',
-                  done: r.status === 'CLOSED',
-                  locked: !sec8GatePassed,
-                  lockMsg: 'All applicable Form 2 checklist tasks must be signed before Form 3',
-                  targetTab: 'training' as DetailTab,
-                },
-                {
-                  key: 'form4',
-                  label: 'Form 4 • Rev Compare & Files',
-                  active: tab === 'docs',
-                  done: bundle.comparisons.length > 0,
-                  locked: false,
-                  lockMsg: '',
-                  targetTab: 'docs' as DetailTab,
-                },
-                {
-                  key: 'workflow',
-                  label: 'Workflow Trace',
-                  active: tab === 'workflow',
-                  done: false,
-                  locked: false,
-                  lockMsg: '',
-                  targetTab: 'workflow' as DetailTab,
-                },
-              ].map((docTab) => (
-                <Pressable
-                  key={docTab.key}
-                  onPress={() => {
-                    if (docTab.locked) {
-                      showToast(docTab.lockMsg, 'error');
-                      return;
-                    }
-                    setTab(docTab.targetTab);
-                  }}
-                  className={`flex-row items-center gap-2 px-3.5 py-2 rounded-lg border ${
-                    docTab.active
-                      ? 'bg-slate-900 border-slate-900'
-                      : docTab.locked
-                      ? 'bg-slate-50 border-transparent opacity-60'
-                      : 'bg-white border-transparent hover:bg-slate-100'
-                  }`}
-                >
-                  {docTab.locked && <Lock size={11} color="#64748B" />}
-                  {!docTab.locked && docTab.done && (
-                    <CheckCircle2 size={12} color={docTab.active ? '#34D399' : '#059669'} />
-                  )}
-                  <Text
-                    className={`text-xs font-bold ${
-                      docTab.active
-                        ? 'text-white'
-                        : docTab.locked
-                        ? 'text-slate-400'
-                        : 'text-slate-700'
-                    }`}
-                  >
-                    {docTab.label}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          </ScrollView>
-
-          {/* Form 1 Internal Sub-Stepper */}
-          {(tab === 'overview' || tab === 'approvals' || tab === 'disposition') && (
-            <View className="flex-row flex-wrap items-center gap-2 px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl shadow-sm">
-              <Text className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">
-                Form 1 Sections:
+                   {/* MNC Full-Width 4-Form Document Switcher (Matches 4-Page Official PDF) */}
+        <View className="w-full flex-row flex-wrap items-stretch gap-1.5 p-1.5 bg-white border shadow-sm border-slate-200 rounded-2xl">
+          {[
+            {
+              key: 'form1',
+              label: 'Form 1 • ECR & Cut-Off (Sec 1–7)',
+              active: tab === 'overview' || tab === 'approvals' || tab === 'disposition',
+              done: sec5GatePassed && step67Done,
+              locked: false,
+              lockMsg: '',
+              targetTab: 'overview' as DetailTab,
+            },
+            {
+              key: 'form2',
+              label: 'Form 2 • Implementation Checklist',
+              active: tab === 'checklist',
+              done: step8Done,
+              locked: !sec5GatePassed,
+              lockMsg: !sec4GatePassed
+                ? 'Complete Section 4 approvals (Eng Mgr & QA Mgr) first'
+                : 'All required Step 5 approvals must be signed before Form 2',
+              targetTab: 'checklist' as DetailTab,
+            },
+            {
+              key: 'form3',
+              label: 'Form 3 • Training & Closure',
+              active: tab === 'training',
+              done: r.status === 'CLOSED',
+              locked: !sec8GatePassed,
+              lockMsg: 'All applicable Form 2 checklist tasks must be signed before Form 3',
+              targetTab: 'training' as DetailTab,
+            },
+            {
+              key: 'form4',
+              label: 'Form 4 • Rev Compare & Files',
+              active: tab === 'docs',
+              done: bundle.comparisons.length > 0,
+              locked: false,
+              lockMsg: '',
+              targetTab: 'docs' as DetailTab,
+            },
+            {
+              key: 'workflow',
+              label: 'Workflow Trace',
+              active: tab === 'workflow',
+              done: false,
+              locked: false,
+              lockMsg: '',
+              targetTab: 'workflow' as DetailTab,
+            },
+          ].map((docTab) => (
+            <Pressable
+              key={docTab.key}
+              onPress={() => {
+                if (docTab.locked) {
+                  showToast(docTab.lockMsg, 'error');
+                  return;
+                }
+                setTab(docTab.targetTab);
+              }}
+              className={`flex-1 min-w-[160px] flex-row items-center justify-center gap-2 px-3 py-2.5 rounded-xl border ${
+                docTab.active
+                  ? 'bg-slate-900 border-slate-900 shadow-xs'
+                  : docTab.locked
+                  ? 'bg-slate-50/70 border-transparent opacity-60'
+                  : 'bg-white border-transparent hover:bg-slate-100'
+              }`}
+            >
+              {docTab.locked && <Lock size={12} color="#64748B" />}
+              {!docTab.locked && docTab.done && (
+                <CheckCircle2 size={13} color={docTab.active ? '#34D399' : '#059669'} />
+              )}
+              <Text
+                numberOfLines={1}
+                className={`text-xs font-bold ${
+                  docTab.active
+                    ? 'text-white'
+                    : docTab.locked
+                    ? 'text-slate-400'
+                    : 'text-slate-700'
+                }`}
+              >
+                {docTab.label}
               </Text>
-              {[
-                {
-                  key: 'overview' as DetailTab,
-                  label: '1–4. Details & Feasibility',
-                  done: sec4Approved,
-                  locked: false,
-                  msg: '',
-                },
-                {
-                  key: 'approvals' as DetailTab,
-                  label: '5. CFT Approvals',
-                  done: step5Done,
-                  locked: !sec4GatePassed,
-                  msg: 'Complete Section 4 leader sign-offs first',
-                },
-                {
-                  key: 'disposition' as DetailTab,
-                  label: '6–7. Disposition & Cut-Off',
-                  done: step67Done,
-                  locked: !sec5GatePassed,
-                  msg: 'Complete all Step 5 approvals first',
-                },
-              ].map((sub, idx) => {
-                const isSubActive = tab === sub.key;
-                return (
-                  <React.Fragment key={sub.key}>
-                    <Pressable
-                      onPress={() => {
-                        if (sub.locked) {
-                          showToast(sub.msg, 'error');
-                          return;
-                        }
-                        setTab(sub.key);
-                      }}
-                      className={`flex-row items-center gap-1.5 px-3 py-1.5 rounded-lg border ${
-                        isSubActive
-                          ? 'bg-blue-600 border-blue-600'
-                          : sub.locked
-                          ? 'bg-slate-50 border-slate-200 opacity-60'
-                          : sub.done
-                          ? 'bg-emerald-50 border-emerald-200'
-                          : 'bg-slate-50 border-slate-200'
-                      }`}
-                    >
-                      {sub.locked ? (
-                        <Lock size={11} color="#64748B" />
-                      ) : sub.done && !isSubActive ? (
-                        <Check size={11} color="#059669" />
-                      ) : null}
-                      <Text
-                        className={`text-[11px] font-bold ${
-                          isSubActive
-                            ? 'text-white'
-                            : sub.locked
-                            ? 'text-slate-400'
-                            : sub.done
-                            ? 'text-emerald-800'
-                            : 'text-slate-700'
-                        }`}
-                      >
-                        {sub.label}
-                      </Text>
-                    </Pressable>
-                    {idx < 2 && <ArrowRight size={12} color="#CBD5E1" />}
-                  </React.Fragment>
-                );
-              })}
-            </View>
-          )}
+            </Pressable>
+          ))}
         </View>
 
         {/* FORM 1 — SEC 1–4: DETAILS & FEASIBILITY */}
         {tab === 'overview' && (
           <View className="gap-4">
             <View className="overflow-hidden bg-white border shadow-sm rounded-2xl border-slate-200">
-              <View className="flex-row items-center justify-between px-5 py-3.5 bg-slate-50 border-b border-slate-200">
+                            <View className="flex-row flex-wrap items-center justify-between gap-3 px-5 py-3.5 bg-slate-50 border-b border-slate-200">
                 <View>
                   <Text className="text-[10px] font-bold uppercase tracking-wider text-blue-600">
                     Form 1 • {r.formatNo} • REV {r.formatRev}
@@ -937,15 +996,17 @@ export function EcrDetailScreen({
                     1–3. Change Details &amp; Cost Summary
                   </Text>
                 </View>
-                <View className="px-2.5 py-1 rounded-md bg-slate-900">
-                  <Text className="text-[11px] font-bold text-white">
-                    {r.costApplicable
-                      ? `INR ${Number(r.totalCostInr).toLocaleString('en-IN')}`
-                      : 'Cost Impact: N/A'}
-                  </Text>
+                <View className="flex-row flex-wrap items-center gap-2.5">
+                  {form1InlineStepper}
+                  <View className="px-2.5 py-1.5 rounded-lg bg-slate-900">
+                    <Text className="text-[11px] font-bold text-white">
+                      {r.costApplicable
+                        ? `INR ${Number(r.totalCostInr).toLocaleString('en-IN')}`
+                        : 'Cost Impact: N/A'}
+                    </Text>
+                  </View>
                 </View>
               </View>
-
               <View className="p-5 gap-4">
                 {bundle.changeTypeNames.length > 0 && (
                   <View className="flex-row flex-wrap gap-2">
@@ -964,10 +1025,8 @@ export function EcrDetailScreen({
                   {[
                     { label: 'Originator', value: r.originatorName },
                     { label: 'Customer', value: r.customerName || 'Internal' },
-                    { label: 'Reference / Email', value: r.referenceText || '—' },
                     { label: 'Issue Date', value: r.issueDate },
                     { label: 'Target Implementation', value: r.targetImplementationDate || '—' },
-                    { label: 'Actual Implementation', value: r.actualImplementationDate || '—' },
                   ].map((item) => (
                     <View
                       key={item.label}
@@ -1424,8 +1483,11 @@ export function EcrDetailScreen({
         {/* FORM 1 — SEC 6–7: MATERIAL DISPOSITION & CUT-OFF PLAN */}
         {tab === 'disposition' && (
           <View className="overflow-hidden bg-white border shadow-sm rounded-2xl border-slate-200">
-            <View className="flex-row items-center justify-between px-5 py-3.5 bg-slate-50 border-b border-slate-200">
+                        <View className="flex-row flex-wrap items-center justify-between gap-3 px-5 py-3.5 bg-slate-50 border-b border-slate-200">
               <View>
+                <Text className="text-[10px] font-bold uppercase tracking-wider text-blue-600">
+                  Form 1 • {r.formatNo} • REV {r.formatRev}
+                </Text>
                 <Text className="text-sm font-bold text-slate-900">
                   6–7. Material Disposition &amp; Cut-off Plan
                 </Text>
@@ -1433,9 +1495,7 @@ export function EcrDetailScreen({
                   Rules E1, E2 • Pre-change WIP disposition &amp; cut-off traceability
                 </Text>
               </View>
-              <View className="px-2.5 py-0.5 rounded-md bg-blue-50 border border-blue-200">
-                <Text className="text-[10px] font-bold text-blue-700">Steps 6–7</Text>
-              </View>
+              {form1InlineStepper}
             </View>
 
             <View className="gap-4 p-5">
@@ -1723,8 +1783,8 @@ export function EcrDetailScreen({
                   )}
                 </View>
 
-                {/* Assign Training Form (Coordinators / Trainers Only) */}
-                {canManageTraining && (
+                                {/* Assign Training Form (Engineering & Engineering Manager Only) */}
+                {canAssignTraining ? (
                   <View className="gap-3 p-4 border bg-slate-50 rounded-xl border-slate-200">
                     <View className="flex-row flex-wrap items-center justify-between gap-2">
                       <Text className="text-xs font-bold text-slate-800">
@@ -1804,10 +1864,18 @@ export function EcrDetailScreen({
                       >
                         <CheckCircle2 size={14} color="#FFFFFF" />
                         <Text className="text-xs font-bold text-white">Sign Now (Operator)</Text>
-                      </Pressable>
+                                            </Pressable>
                     </View>
                   </View>
-                )}
+                ) : !readOnly ? (
+                  <View className="flex-row items-center gap-2 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl">
+                    <Lock size={14} color="#64748B" />
+                    <Text className="text-xs text-slate-600">
+                      Only <Text className="font-bold text-slate-800">Engineering</Text> or{' '}
+                      <Text className="font-bold text-slate-800">Engineering Manager</Text> can assign participants for Training Signoff.
+                    </Text>
+                  </View>
+                ) : null}
 
                 {/* PDF-Exact 5-Column Training Signoff Table */}
                 <View className="overflow-hidden border rounded-xl border-slate-200">
@@ -2060,22 +2128,31 @@ export function EcrDetailScreen({
                       Participated in this ECR ({filteredEcrParticipants.length})
                     </Text>
                   </View>
-                  {filteredEcrParticipants.map((u) => {
+                                    {filteredEcrParticipants.map((u) => {
                     const roles = participantRoleMap.get(u.fullName.trim().toLowerCase()) || [];
                     const recorded = isAlreadyRecordedInTraining(u);
                     return (
                       <Pressable
                         key={`p-${u.id}`}
+                        disabled={recorded}
                         onPress={() => handleSelectTrainee(u)}
-                        className="flex-row items-center justify-between px-4 py-3 bg-white border-b border-slate-100 hover:bg-slate-50"
+                        className={`flex-row items-center justify-between px-4 py-3 border-b border-slate-100 ${
+                          recorded ? 'bg-slate-50/80 opacity-60' : 'bg-white hover:bg-slate-50'
+                        }`}
                       >
                         <View className="flex-1 pr-3">
                           <View className="flex-row flex-wrap items-center gap-1.5">
-                            <Text className="text-xs font-bold text-slate-900">{u.fullName}</Text>
+                            <Text
+                              className={`text-xs font-bold ${
+                                recorded ? 'text-slate-500' : 'text-slate-900'
+                              }`}
+                            >
+                              {u.fullName}
+                            </Text>
                             {recorded && (
                               <View className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200">
                                 <Text className="text-[9px] font-bold text-emerald-700">
-                                  Recorded ✓
+                                  Already Assigned ✓
                                 </Text>
                               </View>
                             )}
@@ -2086,7 +2163,7 @@ export function EcrDetailScreen({
                         </View>
                         <View className="px-2 py-1 rounded bg-slate-100 border border-slate-200">
                           <Text className="text-[10px] font-semibold text-slate-600">
-                            {u.signatureImage ? 'Sig Ready' : 'No Sig'}
+                            {recorded ? 'Locked' : u.signatureImage ? 'Sig Ready' : 'No Sig'}
                           </Text>
                         </View>
                       </Pressable>
@@ -2102,25 +2179,46 @@ export function EcrDetailScreen({
                       Other Active Employees ({filteredOtherUsers.length})
                     </Text>
                   </View>
-                  {filteredOtherUsers.map((u) => (
-                    <Pressable
-                      key={`o-${u.id}`}
-                      onPress={() => handleSelectTrainee(u)}
-                      className="flex-row items-center justify-between px-4 py-2.5 bg-white border-b border-slate-100 hover:bg-slate-50"
-                    >
-                      <View className="flex-1 pr-3">
-                        <Text className="text-xs font-semibold text-slate-800">{u.fullName}</Text>
-                        <Text className="text-[11px] text-slate-500">
-                          Emp #{u.employeeCode || u.username} • {u.role} • {u.department}
-                        </Text>
-                      </View>
-                      <View className="px-2 py-1 rounded bg-slate-100 border border-slate-200">
-                        <Text className="text-[10px] font-semibold text-slate-600">
-                          {u.signatureImage ? 'Sig Ready' : 'No Sig'}
-                        </Text>
-                      </View>
-                    </Pressable>
-                  ))}
+                  {filteredOtherUsers.map((u) => {
+                    const recorded = isAlreadyRecordedInTraining(u);
+                    return (
+                      <Pressable
+                        key={`o-${u.id}`}
+                        disabled={recorded}
+                        onPress={() => handleSelectTrainee(u)}
+                        className={`flex-row items-center justify-between px-4 py-2.5 border-b border-slate-100 ${
+                          recorded ? 'bg-slate-50/80 opacity-60' : 'bg-white hover:bg-slate-50'
+                        }`}
+                      >
+                        <View className="flex-1 pr-3">
+                          <View className="flex-row flex-wrap items-center gap-1.5">
+                            <Text
+                              className={`text-xs font-semibold ${
+                                recorded ? 'text-slate-500' : 'text-slate-800'
+                              }`}
+                            >
+                              {u.fullName}
+                            </Text>
+                            {recorded && (
+                              <View className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200">
+                                <Text className="text-[9px] font-bold text-emerald-700">
+                                  Already Assigned ✓
+                                </Text>
+                              </View>
+                            )}
+                          </View>
+                          <Text className="text-[11px] text-slate-500">
+                            Emp #{u.employeeCode || u.username} • {u.role} • {u.department}
+                          </Text>
+                        </View>
+                        <View className="px-2 py-1 rounded bg-slate-100 border border-slate-200">
+                          <Text className="text-[10px] font-semibold text-slate-600">
+                            {recorded ? 'Locked' : u.signatureImage ? 'Sig Ready' : 'No Sig'}
+                          </Text>
+                        </View>
+                      </Pressable>
+                    );
+                  })}
                 </>
               )}
 
@@ -2183,9 +2281,17 @@ export function EcrDetailScreen({
                 </Pressable>
               </View>
             </View>
-          </View>
+                  </View>
         </View>
       </Modal>
+
+      <EcrFormPreviewModal
+        visible={previewOpen}
+        bundle={bundle}
+        users={users}
+        onClose={() => setPreviewOpen(false)}
+        onDownloadPdf={handleGeneratePdf}
+      />
     </View>
   );
 }

@@ -1,19 +1,50 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
-import { Search, SlidersHorizontal } from 'lucide-react-native';
-import { EcrRecord } from '@/types/qms';
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { ArrowRight, Eye, FileText, Search } from 'lucide-react-native';
+import { EcrDetailBundle, EcrRecord, UserSummary } from '@/types/qms';
 import { qmsApi } from '@/services/qmsApi';
-import { AnimatedCard } from '@/components/ui/AnimatedCard';
+import { getStoredToken } from '@/services/apiClient';
+import { generateEcrPdf } from '@/utils/ecrPdfGenerator';
+import { useToast } from '@/context/ToastContext';
 import { StatusBadge } from '@/components/ui/StatusBadge';
+import { EcrFormPreviewModal } from '@/components/ecr/EcrFormPreviewModal';
 
-const STATUS_FILTERS = ['', 'FEASIBILITY_REVIEW', 'PENDING_APPROVAL', 'IMPLEMENTATION', 'TRAINING', 'CLOSED', 'REJECTED'];
+const STATUS_FILTERS = [
+  '',
+  'FEASIBILITY_REVIEW',
+  'PENDING_APPROVAL',
+  'IMPLEMENTATION',
+  'TRAINING',
+  'CLOSED',
+  'REJECTED',
+];
 
-export function EcrListScreen({ plantCode, onOpenEcr }: { plantCode: string; onOpenEcr: (id: number) => void }) {
+export function EcrListScreen({
+  plantCode,
+  onOpenEcr,
+}: {
+  plantCode: string;
+  onOpenEcr: (id: number) => void;
+}) {
+  const { showToast } = useToast();
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
   const [source, setSource] = useState('');
   const [items, setItems] = useState<EcrRecord[]>([]);
+  const [users, setUsers] = useState<UserSummary[]>([]);
   const [loading, setLoading] = useState(false);
+
+  const [previewBundle, setPreviewBundle] = useState<EcrDetailBundle | null>(null);
+  const [previewLoadingId, setPreviewLoadingId] = useState<number | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -30,79 +61,314 @@ export function EcrListScreen({ plantCode, onOpenEcr }: { plantCode: string; onO
     }
   };
 
-  useEffect(() => { load(); }, [plantCode, status, source]);
+  useEffect(() => {
+    load();
+  }, [plantCode, status, source]);
+
+  const handleOpenPreview = async (ecrId: number) => {
+    setPreviewLoadingId(ecrId);
+    try {
+      const [bundle, userDir] = await Promise.all([
+        qmsApi.getEcrBundle(ecrId),
+        users.length > 0 ? Promise.resolve(users) : qmsApi.listUsers().catch(() => []),
+      ]);
+      if (userDir.length > 0 && users.length === 0) {
+        setUsers(userDir);
+      }
+      setPreviewBundle(bundle);
+    } catch (e: any) {
+      showToast(e?.message || 'Failed to load ECR preview', 'error');
+    } finally {
+      setPreviewLoadingId(null);
+    }
+  };
+
+  const handleDownloadPreviewPdf = async () => {
+    if (!previewBundle) return;
+    const r = previewBundle.record;
+    try {
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        const token = await getStoredToken();
+        const url = qmsApi.getEcrReportPdfUrl(r.id);
+        const resp = await fetch(url, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        if (resp.ok) {
+          const blob = await resp.blob();
+          const blobUrl = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = blobUrl;
+          a.download = `ECR-${r.ecrNumber}-MSMFT-F-1602.pdf`;
+          a.click();
+          URL.revokeObjectURL(blobUrl);
+          showToast('4-Page Official PDF downloaded', 'success');
+          return;
+        }
+      }
+      await generateEcrPdf(previewBundle);
+    } catch (e: any) {
+      showToast(`PDF Export failed: ${e.message}`, 'error');
+    }
+  };
+
+  const handleRowPress = (ecr: EcrRecord) => {
+    if (ecr.status === 'CLOSED') {
+      handleOpenPreview(ecr.id);
+      return;
+    }
+    onOpenEcr(ecr.id);
+  };
 
   return (
-    <ScrollView
-      className="flex-1 bg-slate-50"
-      contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 36 }}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}
-    >
-      <View className="bg-white rounded-2xl border border-slate-200 p-4 gap-3">
-        <View className="flex-row items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3">
-          <Search size={16} color="#64748B" />
-          <TextInput value={query} onChangeText={setQuery} onSubmitEditing={load} placeholder="Search ECR #, Drawing #, Part Name, Part #, or Customer..." className="flex-1 py-2.5 text-sm text-slate-900" />
-          <Pressable onPress={load} className="bg-slate-900 px-3 py-1.5 rounded-lg">
-            <Text className="text-white text-xs font-semibold">Search</Text>
-          </Pressable>
-        </View>
-
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          <View className="flex-row items-center gap-1.5">
-            <SlidersHorizontal size={14} color="#64748B" />
-            {STATUS_FILTERS.map((s) => (
-              <Pressable
-                key={s || 'ALL'}
-                onPress={() => setStatus(s)}
-                className={`px-3 py-1.5 rounded-full border ${status === s ? 'bg-red-600 border-red-600' : 'bg-slate-50 border-slate-200'}`}
-              >
-                <Text className={`text-xs font-semibold ${status === s ? 'text-white' : 'text-slate-600'}`}>
-                  {s ? s.replace('_', ' ') : 'All Statuses'}
-                </Text>
-              </Pressable>
-            ))}
-            {['', 'CUSTOMER', 'INTERNAL'].map((src) => (
-              <Pressable
-                key={src || 'SRC_ALL'}
-                onPress={() => setSource(src)}
-                className={`px-3 py-1.5 rounded-full border ${source === src ? 'bg-slate-900 border-slate-900' : 'bg-slate-50 border-slate-200'}`}
-              >
-                <Text className={`text-xs font-semibold ${source === src ? 'text-white' : 'text-slate-600'}`}>
-                  {src || 'All Sources'}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        </ScrollView>
-      </View>
-
-      {items.map((ecr, idx) => (
-        <AnimatedCard key={ecr.id} delay={idx * 35} onPress={() => onOpenEcr(ecr.id)} className="p-4">
-          <View className="flex-row items-start justify-between gap-2">
-            <View className="flex-1">
-              <View className="flex-row items-center gap-2 flex-wrap">
-                <Text className="text-slate-900 font-extrabold text-base">ECR {ecr.ecrNumber}</Text>
-                <View className="px-2 py-0.5 rounded bg-slate-100">
-                  <Text className="text-[11px] font-bold text-slate-600">{ecr.changeSource} • {ecr.plantCode}</Text>
+    <View className="flex-1 w-full bg-slate-100/70">
+      <ScrollView
+        className="flex-1 w-full"
+        contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 40, width: '100%' }}
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}
+      >
+        {/* Clean Search & Filter Bar */}
+        <View className="w-full overflow-hidden bg-white border shadow-sm rounded-2xl border-slate-200">
+          <View style={{ backgroundColor: '#27272A' }} className="h-1" />
+          <View className="p-4 gap-3">
+            <View className="flex-row flex-wrap items-center justify-between gap-3">
+              <View className="flex-row items-center gap-2.5">
+                <View
+                  style={{ backgroundColor: '#27272A' }}
+                  className="items-center justify-center w-9 h-9 rounded-xl"
+                >
+                  <FileText size={16} color="#FFFFFF" />
+                </View>
+                <View>
+                  <Text className="text-base font-extrabold text-slate-900">
+                    ECR Register
+                  </Text>
+                  <Text className="text-xs text-slate-500">
+                    {items.length} record{items.length === 1 ? '' : 's'}
+                  </Text>
                 </View>
               </View>
-              <Text className="text-slate-800 font-semibold text-sm mt-1">{ecr.partName}</Text>
-              <Text className="text-slate-500 text-xs mt-0.5">
-                Drg: {ecr.drawingNumber || '—'} • Part#: {ecr.partNumber || '—'} • Customer: {ecr.customerName || 'Internal'}
-              </Text>
-              <Text className="text-slate-600 text-xs mt-2" numberOfLines={2}>{ecr.changeDescription}</Text>
-            </View>
-            <StatusBadge status={ecr.status} />
-          </View>
 
-          <View className="flex-row flex-wrap items-center justify-between mt-3 pt-2.5 border-t border-slate-100">
-            <Text className="text-[11px] text-slate-400">Originator: {ecr.originatorName} • Issue: {ecr.issueDate}</Text>
-            <Text className="text-[11px] font-semibold text-slate-600">
-              Target: {ecr.targetImplementationDate || '—'} • Cost: ₹{Number(ecr.totalCostInr || 0).toLocaleString('en-IN')}
+              <View className="flex-row items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 flex-1 min-w-[260px] max-w-xl">
+                <Search size={15} color="#64748B" />
+                <TextInput
+                  value={query}
+                  onChangeText={setQuery}
+                  onSubmitEditing={load}
+                  placeholder="Search ECR #, Drawing #, Part, or Customer..."
+                  placeholderTextColor="#94A3B8"
+                  className="flex-1 py-2 text-xs text-slate-900"
+                />
+                <Pressable
+                  onPress={load}
+                  style={{ backgroundColor: '#27272A' }}
+                  className="px-3.5 py-1.5 rounded-lg"
+                >
+                  <Text className="text-white text-xs font-bold">Search</Text>
+                </Pressable>
+              </View>
+            </View>
+
+            {/* Compact Filter Pills */}
+            <View className="flex-row flex-wrap items-center gap-1.5 pt-1 border-t border-slate-100">
+              {STATUS_FILTERS.map((s) => (
+                <Pressable
+                  key={s || 'ALL'}
+                  onPress={() => setStatus(s)}
+                  className={`px-3 py-1.5 rounded-lg border ${
+                    status === s
+                      ? 'bg-red-600 border-red-600'
+                      : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <Text
+                    className={`text-[11px] font-bold ${
+                      status === s ? 'text-white' : 'text-slate-600'
+                    }`}
+                  >
+                    {s ? s.replace(/_/g, ' ') : 'All Statuses'}
+                  </Text>
+                </Pressable>
+              ))}
+              <View className="w-[1px] h-5 bg-slate-200 mx-1" />
+              {['', 'CUSTOMER', 'INTERNAL'].map((src) => (
+                <Pressable
+                  key={src || 'SRC_ALL'}
+                  onPress={() => setSource(src)}
+                  style={
+                    source === src
+                      ? { backgroundColor: '#27272A', borderColor: '#27272A' }
+                      : undefined
+                  }
+                  className={`px-3 py-1.5 rounded-lg border ${
+                    source === src ? '' : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <Text
+                    className={`text-[11px] font-bold ${
+                      source === src ? 'text-white' : 'text-slate-600'
+                    }`}
+                  >
+                    {src || 'All Sources'}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        </View>
+
+        {/* Clean Full-Width Table */}
+        <View className="w-full overflow-hidden bg-white border shadow-sm rounded-2xl border-slate-200">
+          {/* Warm Charcoal Table Header */}
+          <View
+            style={{ backgroundColor: '#27272A' }}
+            className="flex-row items-center px-5 py-3"
+          >
+            <Text
+              style={{ width: '14%' }}
+              className="text-[10.5px] font-bold uppercase tracking-wider text-slate-200"
+            >
+              ECR #
+            </Text>
+            <Text
+              style={{ flex: 1, minWidth: 180 }}
+              className="text-[10.5px] font-bold uppercase tracking-wider text-slate-200 pr-3"
+            >
+              Part &amp; Drawing
+            </Text>
+            <Text
+              style={{ width: '18%' }}
+              className="text-[10.5px] font-bold uppercase tracking-wider text-slate-200 pr-3"
+            >
+              Customer
+            </Text>
+            <Text
+              style={{ width: '12%' }}
+              className="text-[10.5px] font-bold uppercase tracking-wider text-slate-200"
+            >
+              Issue Date
+            </Text>
+            <Text
+              style={{ width: '15%' }}
+              className="text-[10.5px] font-bold uppercase tracking-wider text-slate-200 text-center"
+            >
+              Status
+            </Text>
+            <Text
+              style={{ width: 120 }}
+              className="text-[10.5px] font-bold uppercase tracking-wider text-slate-200 text-center"
+            >
+              Action
             </Text>
           </View>
-        </AnimatedCard>
-      ))}
-    </ScrollView>
+
+          {items.length === 0 ? (
+            <View className="py-12 items-center justify-center bg-white">
+              <Text className="text-xs font-semibold text-slate-400">
+                {loading ? 'Loading ECR records...' : 'No ECR records found.'}
+              </Text>
+            </View>
+          ) : (
+            <View className="w-full bg-white">
+              {items.map((ecr, idx) => {
+                const isClosed = ecr.status === 'CLOSED';
+                const isLoadingPreview = previewLoadingId === ecr.id;
+
+                return (
+                  <Pressable
+                    key={ecr.id}
+                    onPress={() => handleRowPress(ecr)}
+                    className={`w-full flex-row items-center px-5 py-3.5 ${
+                      idx < items.length - 1 ? 'border-b border-slate-100' : ''
+                    } ${idx % 2 === 1 ? 'bg-slate-50/50' : 'bg-white'} hover:bg-blue-50/35`}
+                  >
+                    {/* ECR # & Plant */}
+                    <View style={{ width: '14%' }} className="pr-2">
+                      <Text className="text-xs font-extrabold text-slate-900">
+                        ECR {ecr.ecrNumber}
+                      </Text>
+                      <Text className="text-[10.5px] font-semibold text-slate-400 mt-0.5">
+                        {ecr.plantCode}
+                      </Text>
+                    </View>
+
+                    {/* Part & Drawing */}
+                    <View style={{ flex: 1, minWidth: 180 }} className="pr-3">
+                      <Text className="text-xs font-bold text-slate-800" numberOfLines={1}>
+                        {ecr.partName}
+                      </Text>
+                      <Text className="text-[11px] text-slate-500 mt-0.5" numberOfLines={1}>
+                        Drg: {ecr.drawingNumber || '—'}
+                      </Text>
+                    </View>
+
+                    {/* Customer */}
+                    <View style={{ width: '18%' }} className="pr-3">
+                      <Text className="text-xs font-medium text-slate-700" numberOfLines={1}>
+                        {ecr.customerName || 'Internal'}
+                      </Text>
+                    </View>
+
+                    {/* Issue Date */}
+                    <View style={{ width: '12%' }}>
+                      <Text className="text-xs text-slate-600">{ecr.issueDate}</Text>
+                    </View>
+
+                    {/* Status */}
+                    <View style={{ width: '15%' }} className="items-center justify-center">
+                      <StatusBadge status={ecr.status} />
+                    </View>
+
+                    {/* Action */}
+                    <View style={{ width: 120 }} className="items-center justify-center">
+                      {isClosed ? (
+                        <Pressable
+                          disabled={isLoadingPreview}
+                          onPress={(e: any) => {
+                            e?.stopPropagation?.();
+                            handleOpenPreview(ecr.id);
+                          }}
+                          className="flex-row items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 shadow-sm w-[96px]"
+                        >
+                          {isLoadingPreview ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                          ) : (
+                            <Eye size={13} color="#FFFFFF" />
+                          )}
+                          <Text className="text-[11px] font-bold text-white">
+                            {isLoadingPreview ? '...' : 'View'}
+                          </Text>
+                        </Pressable>
+                      ) : (
+                        <Pressable
+                          onPress={(e: any) => {
+                            e?.stopPropagation?.();
+                            onOpenEcr(ecr.id);
+                          }}
+                          className="flex-row items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-50 border border-blue-200 hover:bg-blue-100 w-[96px]"
+                        >
+                          <Text className="text-[11px] font-bold text-blue-700">Open</Text>
+                          <ArrowRight size={12} color="#1D4ED8" />
+                        </Pressable>
+                      )}
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+        </View>
+      </ScrollView>
+
+      {/* Closed ECR Official 4-Page Preview Modal */}
+      {previewBundle && (
+        <EcrFormPreviewModal
+          visible={!!previewBundle}
+          bundle={previewBundle}
+          users={users}
+          onClose={() => setPreviewBundle(null)}
+          onDownloadPdf={handleDownloadPreviewPdf}
+        />
+      )}
+    </View>
   );
 }

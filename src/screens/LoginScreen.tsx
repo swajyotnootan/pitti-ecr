@@ -4,6 +4,7 @@ import { Check, ChevronDown, Eye, EyeOff, Lock, Search, ShieldCheck, User, X } f
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { qmsApi } from '@/services/qmsApi';
+import { unlockNotificationAudio } from '@/utils/notificationSound';
 
 type LoginAccountOption = {
   username: string;
@@ -113,8 +114,9 @@ export function LoginScreen() {
     );
   });
 
-  const handleLogin = async () => {
+   const handleLogin = async () => {
     if (!username.trim() || !password.trim()) return;
+    unlockNotificationAudio();
     setSubmitting(true);
     try {
       await login(username.trim(), password);
