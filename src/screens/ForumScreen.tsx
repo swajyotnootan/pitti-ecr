@@ -254,16 +254,16 @@ function AuthenticatedMediaCard({
             resizeMode="cover"
           />
         </Pressable>
-        <View className="flex-row items-center justify-between">
+              <View className="flex-row items-center justify-between">
           <Text
-            className={`text-[10px] flex-1 pr-2 ${isMe ? 'text-sky-100' : 'text-slate-500'}`}
+            className={`text-[10px] flex-1 pr-2 ${isMe ? 'text-slate-200' : 'text-slate-500'}`}
             numberOfLines={1}
           >
             {msg.mediaFileName} {msg.mediaSize ? `• ${formatBytes(msg.mediaSize)}` : ''}
           </Text>
           <Pressable onPress={handleDownload} className="flex-row items-center gap-1">
-            <Download size={12} color={isMe ? '#E0F2FE' : '#2563EB'} />
-            <Text className={`text-[10px] font-bold ${isMe ? 'text-sky-100' : 'text-blue-600'}`}>
+            <Download size={12} color="#2563EB" />
+            <Text className={`text-[10px] font-bold text-blue-600`}>
               Save
             </Text>
           </Pressable>
@@ -283,41 +283,33 @@ function AuthenticatedMediaCard({
             style: { width: 280, maxHeight: 210, borderRadius: 12, display: 'block' },
           })}
         </View>
-        <View className="flex-row items-center justify-between">
-          <Text
-            className={`text-[10px] flex-1 pr-2 ${isMe ? 'text-sky-100' : 'text-slate-500'}`}
-            numberOfLines={1}
-          >
+               <View className="flex-row items-center justify-between">
+          <Text className="text-[10px] flex-1 pr-2 text-slate-500" numberOfLines={1}>
             {msg.mediaFileName} {msg.mediaSize ? `• ${formatBytes(msg.mediaSize)}` : ''}
           </Text>
           <Pressable onPress={handleDownload} className="flex-row items-center gap-1">
-            <Download size={12} color={isMe ? '#E0F2FE' : '#2563EB'} />
-            <Text className={`text-[10px] font-bold ${isMe ? 'text-sky-100' : 'text-blue-600'}`}>
-              Download
-            </Text>
+            <Download size={12} color="#2563EB" />
+            <Text className="text-[10px] font-bold text-blue-600">Download</Text>
           </Pressable>
         </View>
       </View>
     );
   }
 
-  if (msg.mediaType === 'AUDIO' && blobUrl && Platform.OS === 'web') {
+    if (msg.mediaType === 'AUDIO' && blobUrl && Platform.OS === 'web') {
     return (
       <View
         className={`my-1.5 p-2.5 rounded-xl border ${
-          isMe ? 'bg-blue-700/60 border-blue-400/40' : 'bg-slate-50 border-slate-200'
+          isMe ? 'bg-white/90 border-sky-200' : 'bg-slate-50 border-slate-200'
         }`}
       >
         <View className="flex-row items-center gap-2 mb-1.5">
-          <Mic size={13} color={isMe ? '#E0F2FE' : '#2563EB'} />
-          <Text
-            className={`text-[11px] font-semibold flex-1 ${isMe ? 'text-white' : 'text-slate-800'}`}
-            numberOfLines={1}
-          >
+          <Mic size={13} color="#2563EB" />
+          <Text className="text-[11px] font-semibold flex-1 text-slate-800" numberOfLines={1}>
             {msg.mediaFileName || 'Voice Note'}
           </Text>
           <Pressable onPress={handleDownload}>
-            <Download size={13} color={isMe ? '#E0F2FE' : '#475569'} />
+            <Download size={13} color="#475569" />
           </Pressable>
         </View>
         {React.createElement('audio', {
@@ -335,28 +327,21 @@ function AuthenticatedMediaCard({
     <Pressable
       onPress={handleDownload}
       className={`my-1.5 p-3 rounded-xl border flex-row items-center gap-3 ${
-        isMe ? 'bg-blue-700/60 border-blue-400/40' : 'bg-slate-50 border-slate-200'
+        isMe ? 'bg-white/90 border-sky-200' : 'bg-slate-50 border-slate-200'
       }`}
     >
-      <View
-        className={`w-9 h-9 rounded-lg items-center justify-center ${
-          isMe ? 'bg-white/20' : 'bg-blue-50 border border-blue-200'
-        }`}
-      >
-        <FileText size={16} color={isMe ? '#FFFFFF' : '#2563EB'} />
+      <View className="items-center justify-center border border-blue-200 rounded-lg w-9 h-9 bg-blue-50">
+        <FileText size={16} color="#2563EB" />
       </View>
       <View className="flex-1 min-w-0">
-        <Text
-          className={`text-xs font-bold ${isMe ? 'text-white' : 'text-slate-900'}`}
-          numberOfLines={1}
-        >
+        <Text className="text-xs font-bold text-slate-900" numberOfLines={1}>
           {msg.mediaFileName || 'Attachment'}
         </Text>
-        <Text className={`text-[10px] mt-0.5 ${isMe ? 'text-sky-100' : 'text-slate-500'}`}>
+        <Text className="text-[10px] mt-0.5 text-slate-500">
           {ext} {msg.mediaSize ? `• ${formatBytes(msg.mediaSize)}` : ''}
         </Text>
       </View>
-      <Download size={15} color={isMe ? '#FFFFFF' : '#2563EB'} />
+      <Download size={15} color="#2563EB" />
     </Pressable>
   );
 }
@@ -389,12 +374,96 @@ export function ForumScreen({
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [zoomMedia, setZoomMedia] = useState<{ url: string; fileName?: string } | null>(null);
 
+
+    // Auto-scroll chat to newest message
+  const messagesScrollRef = useRef<ScrollView>(null);
+  const prevMsgCountRef = useRef(0);
+  const prevGroupIdRef = useRef<number | null>(null);
+  const autoScrollUntilRef = useRef(0);
+
+  useEffect(() => {
+    const groupChanged = prevGroupIdRef.current !== (selectedGroup?.id ?? null);
+    const addedMessage = messages.length > prevMsgCountRef.current;
+    prevGroupIdRef.current = selectedGroup?.id ?? null;
+    prevMsgCountRef.current = messages.length;
+
+    if (groupChanged || addedMessage) {
+      autoScrollUntilRef.current = Date.now() + 700;
+      setTimeout(() => {
+        messagesScrollRef.current?.scrollToEnd({ animated: !groupChanged });
+      }, 60);
+    }
+  }, [messages.length, selectedGroup?.id]);
+
+   // Jump-to-replied-message tracking
+  const messageYPositionsRef = useRef<Record<number, number>>({});
+  const [highlightedMsgId, setHighlightedMsgId] = useState<number | null>(null);
+
+  const jumpToQuotedMessage = (replyMsg: ForumMessage) => {
+    if (!replyMsg.replyToSender) return;
+    const cleanPreview = (replyMsg.replyToPreview || '').replace(/\.\.\.$/, '').trim().toLowerCase();
+
+    // Find the closest earlier message matching sender + text/media preview
+    const candidates = filteredMessages.filter((cand) => cand.id < replyMsg.id);
+    const target =
+      [...candidates].reverse().find((cand) => {
+        if (cand.senderName !== replyMsg.replyToSender) return false;
+        if (!cleanPreview) return true;
+        const candContent = (
+          cand.content || `[${cand.mediaType}] ${cand.mediaFileName || ''}`
+        )
+          .trim()
+          .toLowerCase();
+        return (
+          candContent.startsWith(cleanPreview) ||
+          cleanPreview.startsWith(candContent.slice(0, 40)) ||
+          (!!cand.mediaFileName && cleanPreview.includes(cand.mediaFileName.toLowerCase()))
+        );
+      }) ||
+      [...candidates].reverse().find((cand) => cand.senderName === replyMsg.replyToSender);
+
+    if (!target) {
+      showToast('Original message not found in current view', 'info');
+      return;
+    }
+
+    const targetY = messageYPositionsRef.current[target.id];
+    if (typeof targetY === 'number') {
+      messagesScrollRef.current?.scrollTo({
+        y: Math.max(0, targetY - 24),
+        animated: true,
+      });
+    }
+    setHighlightedMsgId(target.id);
+    setTimeout(() => {
+      setHighlightedMsgId((cur) => (cur === target.id ? null : cur));
+    }, 1800);
+  };
+
   // Live Voice Recorder state
   const [recordingVoice, setRecordingVoice] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const recTimerRef = useRef<any>(null);
+
+  // Live Camera (Photo & Video) Capture Modal state
+  const [captureMode, setCaptureMode] = useState<'PHOTO' | 'VIDEO' | null>(null);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [recordingVideo, setRecordingVideo] = useState(false);
+  const [videoSeconds, setVideoSeconds] = useState(0);
+  const [capturedPreview, setCapturedPreview] = useState<{
+    url: string;
+    blob: Blob;
+    fileName: string;
+    mimeType: string;
+    mediaType: 'IMAGE' | 'VIDEO';
+  } | null>(null);
+  const liveVideoRef = useRef<any>(null);
+  const liveStreamRef = useRef<MediaStream | null>(null);
+  const liveVideoRecorderRef = useRef<MediaRecorder | null>(null);
+  const liveVideoChunksRef = useRef<Blob[]>([]);
+  const liveRecTimerRef = useRef<any>(null);
 
   useEffect(() => {
     qmsApi
@@ -557,9 +626,186 @@ export function ForumScreen({
     }
   };
 
+    const pickSupportedMime = (candidates: string[]): string => {
+    if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+      return '';
+    }
+    return candidates.find((m) => MediaRecorder.isTypeSupported(m)) || '';
+  };
+
+  const stopLiveCameraStream = () => {
+    clearInterval(liveRecTimerRef.current);
+    if (liveVideoRecorderRef.current && liveVideoRecorderRef.current.state !== 'inactive') {
+      try {
+        liveVideoRecorderRef.current.stop();
+      } catch {}
+    }
+    liveVideoRecorderRef.current = null;
+    if (liveStreamRef.current) {
+      liveStreamRef.current.getTracks().forEach((t) => t.stop());
+      liveStreamRef.current = null;
+    }
+    setRecordingVideo(false);
+    setVideoSeconds(0);
+  };
+
+  const closeCaptureModal = () => {
+    stopLiveCameraStream();
+    if (capturedPreview?.url) {
+      URL.revokeObjectURL(capturedPreview.url);
+    }
+    setCapturedPreview(null);
+    setCameraError(null);
+    setCaptureMode(null);
+  };
+
+  const startLiveCameraPreview = async (mode: 'PHOTO' | 'VIDEO') => {
+    if (Platform.OS !== 'web') {
+      await handleAttach(mode === 'PHOTO' ? 'IMAGE' : 'VIDEO', mode === 'PHOTO' ? 'image/*' : 'video/*');
+      return;
+    }
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      showToast('Camera requires localhost or HTTPS in browser. Opening file picker instead.', 'info');
+      await handleAttach(mode === 'PHOTO' ? 'IMAGE' : 'VIDEO', mode === 'PHOTO' ? 'image/*' : 'video/*');
+      return;
+    }
+
+    stopLiveCameraStream();
+    if (capturedPreview?.url) URL.revokeObjectURL(capturedPreview.url);
+    setCapturedPreview(null);
+    setCameraError(null);
+    setCaptureMode(mode);
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: mode === 'VIDEO',
+      });
+      liveStreamRef.current = stream;
+      setTimeout(() => {
+        if (liveVideoRef.current) {
+          liveVideoRef.current.srcObject = stream;
+          liveVideoRef.current.play?.().catch(() => {});
+        }
+      }, 60);
+    } catch (err: any) {
+      const msg =
+        err?.name === 'NotAllowedError'
+          ? 'Camera/Mic permission was denied in browser settings.'
+          : err?.name === 'NotFoundError'
+          ? 'No camera device detected on this system.'
+          : err?.message || 'Unable to start live camera.';
+      setCameraError(msg);
+    }
+  };
+
+  const captureLivePhoto = () => {
+    const videoEl = liveVideoRef.current as HTMLVideoElement | null;
+    if (!videoEl || videoEl.videoWidth === 0) {
+      showToast('Camera preview is still initializing', 'info');
+      return;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = videoEl.videoWidth;
+    canvas.height = videoEl.videoHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          showToast('Failed to capture photo frame', 'error');
+          return;
+        }
+        const ts = new Date().toISOString().slice(11, 19).replace(/:/g, '-');
+        const url = URL.createObjectURL(blob);
+        stopLiveCameraStream();
+        setCapturedPreview({
+          url,
+          blob,
+          fileName: `LivePhoto_${ts}.png`,
+          mimeType: 'image/png',
+          mediaType: 'IMAGE',
+        });
+      },
+      'image/png',
+      0.92
+    );
+  };
+
+  const toggleLiveVideoRecording = () => {
+    if (!liveStreamRef.current) return;
+
+    if (recordingVideo && liveVideoRecorderRef.current) {
+      liveVideoRecorderRef.current.stop();
+      clearInterval(liveRecTimerRef.current);
+      setRecordingVideo(false);
+      return;
+    }
+
+    try {
+      const chosenMime = pickSupportedMime([
+        'video/webm;codecs=vp9,opus',
+        'video/webm;codecs=vp8,opus',
+        'video/webm',
+        'video/mp4',
+      ]);
+      const recorder = chosenMime
+        ? new MediaRecorder(liveStreamRef.current, { mimeType: chosenMime })
+        : new MediaRecorder(liveStreamRef.current);
+
+      liveVideoChunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) liveVideoChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        const finalMime = recorder.mimeType || chosenMime || 'video/webm';
+        const ext = finalMime.includes('mp4') ? 'mp4' : 'webm';
+        const blob = new Blob(liveVideoChunksRef.current, { type: finalMime });
+        if (blob.size === 0) {
+          showToast('Recorded video was empty. Try recording for at least 1 second.', 'error');
+          return;
+        }
+        const ts = new Date().toISOString().slice(11, 19).replace(/:/g, '-');
+        const url = URL.createObjectURL(blob);
+        if (liveStreamRef.current) {
+          liveStreamRef.current.getTracks().forEach((t) => t.stop());
+          liveStreamRef.current = null;
+        }
+        setCapturedPreview({
+          url,
+          blob,
+          fileName: `LiveVideo_${ts}.${ext}`,
+          mimeType: finalMime,
+          mediaType: 'VIDEO',
+        });
+      };
+
+      liveVideoRecorderRef.current = recorder;
+      recorder.start(250);
+      setVideoSeconds(0);
+      setRecordingVideo(true);
+      liveRecTimerRef.current = setInterval(() => setVideoSeconds((s) => s + 1), 1000);
+    } catch (e: any) {
+      showToast(`Video recording error: ${e?.message || 'Unsupported browser codec'}`, 'error');
+    }
+  };
+
+  const handleSendCapturedMedia = async () => {
+    if (!capturedPreview) return;
+    const item = capturedPreview;
+    await uploadPickedMedia(item.blob, item.fileName, item.mimeType, item.mediaType, draft);
+    closeCaptureModal();
+  };
+
   const toggleVoiceRecording = async () => {
-    if (Platform.OS !== 'web' || typeof navigator === 'undefined' || !navigator.mediaDevices) {
+    if (Platform.OS !== 'web') {
       showToast('Live voice recording is supported in Web browsers', 'info');
+      return;
+    }
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      showToast('Microphone requires localhost or HTTPS in browser', 'error');
       return;
     }
 
@@ -572,27 +818,46 @@ export function ForumScreen({
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream);
+      const chosenMime = pickSupportedMime([
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/mp4',
+        'audio/ogg;codecs=opus',
+      ]);
+      const recorder = chosenMime
+        ? new MediaRecorder(stream, { mimeType: chosenMime })
+        : new MediaRecorder(stream);
+
       audioChunksRef.current = [];
       recorder.ondataavailable = (ev) => {
-        if (ev.data.size > 0) audioChunksRef.current.push(ev.data);
+        if (ev.data && ev.data.size > 0) audioChunksRef.current.push(ev.data);
       };
       recorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
+        const finalMime = recorder.mimeType || chosenMime || 'audio/webm';
+        const ext = finalMime.includes('mp4') ? 'm4a' : finalMime.includes('ogg') ? 'ogg' : 'webm';
+        const blob = new Blob(audioChunksRef.current, { type: finalMime });
         if (blob.size > 0) {
           const ts = new Date().toISOString().slice(11, 19).replace(/:/g, '-');
-          await uploadPickedMedia(blob, `VoiceNote_${ts}.webm`, 'audio/webm', 'AUDIO');
+          await uploadPickedMedia(blob, `VoiceNote_${ts}.${ext}`, finalMime, 'AUDIO');
+        } else {
+          showToast('Voice recording was empty — hold/record at least 1 second', 'error');
         }
         setRecordingSeconds(0);
       };
       recorderRef.current = recorder;
-      recorder.start();
+      recorder.start(250);
       setRecordingSeconds(0);
       setRecordingVoice(true);
       recTimerRef.current = setInterval(() => setRecordingSeconds((s) => s + 1), 1000);
-    } catch {
-      showToast('Microphone permission denied or unavailable', 'error');
+    } catch (err: any) {
+      const reason =
+        err?.name === 'NotAllowedError'
+          ? 'Microphone permission denied in browser'
+          : err?.name === 'NotFoundError'
+          ? 'No microphone device found'
+          : err?.message || 'Microphone unavailable';
+      showToast(reason, 'error');
     }
   };
 
@@ -716,8 +981,8 @@ export function ForumScreen({
         </ScrollView>
       </View>
 
-      {/* Main Chat Pane */}
-      <View className="flex-col flex-1">
+            {/* Main Chat Pane */}
+      <View className="flex-col flex-1 min-h-0 overflow-hidden">
         {selectedGroup ? (
           <>
             <View className="bg-white border-b border-slate-200 px-5 py-3.5">
@@ -778,10 +1043,19 @@ export function ForumScreen({
                             </View>
             </View>
 
-            {/* Middle Section: Messages + Right-Side Participants Drawer */}
-            <View className="flex-row flex-1 min-h-0">
+                        {/* Middle Section: Messages + Right-Side Participants Drawer */}
+            <View className="flex-row flex-1 min-h-0 overflow-hidden">
               {/* Messages Feed with Teams-style Corner Avatars + WhatsApp Media */}
-              <ScrollView className="flex-1 p-5" contentContainerStyle={{ gap: 14 }}>
+              <ScrollView
+                ref={messagesScrollRef}
+                className="flex-1 px-5 pt-5"
+                contentContainerStyle={{ gap: 14, paddingBottom: 24 }}
+                onContentSizeChange={() => {
+                  if (Date.now() < autoScrollUntilRef.current) {
+                    messagesScrollRef.current?.scrollToEnd({ animated: true });
+                  }
+                }}
+              >
               {filteredMessages.length === 0 ? (
                 <View className="items-center py-12">
                   <Text className="text-sm text-slate-400">
@@ -799,12 +1073,19 @@ export function ForumScreen({
                     ? user?.profileImage || m.senderProfileImage
                     : m.senderProfileImage;
 
+                                    const isJumpHighlighted = highlightedMsgId === m.id;
+
                   return (
                     <View
                       key={m.id}
-                      className={`flex-row items-end gap-2.5 max-w-[82%] ${
+                      onLayout={(e) => {
+                        messageYPositionsRef.current[m.id] = e.nativeEvent.layout.y;
+                      }}
+                      className={`flex-row items-end gap-2.5 max-w-[82%] rounded-2xl transition-all ${
                         isMe ? 'self-end' : 'self-start'
-                      } ${msgReacts.length > 0 ? 'mb-2' : ''}`}
+                      } ${msgReacts.length > 0 ? 'mb-2' : ''} ${
+                        isJumpHighlighted ? 'p-1 bg-amber-100/90 border-2 border-amber-400' : ''
+                      }`}
                     >
                       {/* Teams-style bottom-left corner avatar for incoming messages */}
                       {!isMe && <ProfileAvatar uri={avatarUri} name={m.senderName} size={34} />}
@@ -845,12 +1126,12 @@ export function ForumScreen({
                           </View>
                         )}
 
-                        <View
+                                                <View
                           className={`p-3.5 rounded-2xl border shadow-xs ${
                             isDeleted
                               ? 'bg-slate-100 border-slate-200'
                               : isMe
-                              ? 'bg-blue-600 border-blue-600 rounded-br-sm'
+                              ? 'bg-[#D8E8FF] border-[#93C5FD] rounded-br-sm'
                               : 'bg-white border-slate-200 rounded-bl-sm'
                           }`}
                         >
@@ -860,62 +1141,44 @@ export function ForumScreen({
                               isDeleted
                                 ? 'text-slate-500'
                                 : isMe
-                                ? 'text-sky-100'
-                                : 'text-blue-700'
+                                ? 'text-blue-900'
+                                : 'text-slate-700'
                             }`}
                           >
                             {m.senderName} • {m.senderRole}
                           </Text>
                           <View className="flex-row items-center gap-1">
                             {m.edited && !isDeleted && (
-                              <Text
-                                className={`text-[9px] italic ${
-                                  isMe ? 'text-sky-200' : 'text-slate-400'
-                                }`}
-                              >
-                                (edited)
-                              </Text>
+                              <Text className="text-[9px] italic text-slate-500">(edited)</Text>
                             )}
                             <Text
                               className={`text-[9px] ${
-                                isDeleted
-                                  ? 'text-slate-400'
-                                  : isMe
-                                  ? 'text-sky-200'
-                                  : 'text-slate-400'
+                                isMe && !isDeleted ? 'text-slate-500' : 'text-slate-400'
                               }`}
                             >
                               {formatDateTime(m.createdAt)}
                             </Text>
-                            {isMe && !isDeleted && <CheckCheck size={12} color="#BAE6FD" />}
+                            {isMe && !isDeleted && <CheckCheck size={12} color="#1D4ED8" />}
                           </View>
                         </View>
 
-                        {/* WhatsApp Quoted Reply Block */}
+                                               {/* WhatsApp Clickable Quoted Reply Block */}
                         {m.replyToSender && (
-                          <View
+                          <Pressable
+                            onPress={() => jumpToQuotedMessage(m)}
                             className={`px-2.5 py-1.5 mb-1.5 rounded-lg border-l-4 ${
                               isMe
-                                ? 'bg-blue-700/60 border-l-sky-300'
-                                : 'bg-slate-100 border-l-blue-600'
+                                ? 'bg-white/85 border-l-blue-500 hover:bg-white'
+                                : 'bg-slate-100 border-l-blue-600 hover:bg-slate-200/80'
                             }`}
                           >
-                            <Text
-                              className={`text-[10px] font-bold ${
-                                isMe ? 'text-sky-200' : 'text-blue-700'
-                              }`}
-                            >
+                            <Text className="text-[10px] font-bold text-blue-700">
                               {m.replyToSender}
                             </Text>
-                            <Text
-                              className={`text-[11px] ${
-                                isMe ? 'text-sky-100' : 'text-slate-600'
-                              }`}
-                              numberOfLines={2}
-                            >
+                            <Text className="text-[11px] text-slate-600" numberOfLines={2}>
                               {m.replyToPreview}
                             </Text>
-                          </View>
+                          </Pressable>
                         )}
 
                         {/* WhatsApp Inline Media (Image / Video / Audio / Document) */}
@@ -925,7 +1188,7 @@ export function ForumScreen({
                           onZoomImage={(url, fileName) => setZoomMedia({ url, fileName })}
                         />
 
-                                                {isDeleted ? (
+                        {isDeleted ? (
                           <View className="flex-row items-center gap-1.5 py-0.5">
                             <Ban size={13} color="#64748B" />
                             <Text className="text-xs italic text-slate-500">
@@ -935,9 +1198,7 @@ export function ForumScreen({
                         ) : (
                           <>
                             {!!m.content && (
-                              <Text className={`text-sm ${isMe ? 'text-white' : 'text-slate-800'}`}>
-                                {m.content}
-                              </Text>
+                              <Text className="text-sm text-slate-800">{m.content}</Text>
                             )}
 
                             <View className="flex-row items-center justify-end gap-1.5 mt-2">
@@ -948,35 +1209,34 @@ export function ForumScreen({
                                     setEditingMsg(m);
                                     setDraft(m.content || '');
                                   }}
-                                  className="flex-row items-center gap-1 px-2 py-0.5 rounded-full bg-blue-500/40 hover:bg-blue-500/60"
+                                  className="flex-row items-center gap-1 px-2 py-0.5 rounded-full bg-white border border-slate-200 hover:bg-slate-100"
                                 >
-                                  <Pencil size={11} color="#E0F2FE" />
-                                 
+                                  <Pencil size={11} color="#475569" />
                                 </Pressable>
                               )}
                               {canEditDelete && (
                                 <Pressable
                                   onPress={() => setDeleteTargetMsg(m)}
-                                  className="flex-row items-center gap-1 px-2 py-0.5 rounded-full bg-red-500/70 hover:bg-red-500"
+                                  className="flex-row items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 hover:bg-rose-100"
                                 >
-                                  <Trash2 size={11} color="#FFFFFF" />
+                                  <Trash2 size={11} color="#DC2626" />
                                 </Pressable>
                               )}
                               <Pressable
                                 onPress={() =>
                                   setReactionPickerMsgId((prev) => (prev === m.id ? null : m.id))
                                 }
-                                className={`flex-row items-center gap-1 px-2 py-0.5 rounded-full ${
+                                className={`flex-row items-center gap-1 px-2 py-0.5 rounded-full border ${
                                   pickerOpen
-                                    ? 'bg-white'
+                                    ? 'bg-blue-600 border-blue-600'
                                     : isMe
-                                    ? 'bg-blue-500/40 hover:bg-blue-500/60'
-                                    : 'bg-slate-100 hover:bg-slate-200'
+                                    ? 'bg-white border-sky-200 hover:bg-slate-50'
+                                    : 'bg-slate-100 border-slate-200 hover:bg-slate-200'
                                 }`}
                               >
                                 <SmilePlus
                                   size={12}
-                                  color={pickerOpen ? '#2563EB' : isMe ? '#E0F2FE' : '#475569'}
+                                  color={pickerOpen ? '#FFFFFF' : '#475569'}
                                 />
                               </Pressable>
                               <Pressable
@@ -984,18 +1244,14 @@ export function ForumScreen({
                                   setEditingMsg(null);
                                   setReplyTo(m);
                                 }}
-                                className={`flex-row items-center gap-1 px-2 py-0.5 rounded-full ${
+                                className={`flex-row items-center gap-1 px-2 py-0.5 rounded-full border ${
                                   isMe
-                                    ? 'bg-blue-500/40 hover:bg-blue-500/60'
-                                    : 'bg-slate-100 hover:bg-slate-200'
+                                    ? 'bg-white border-sky-200 hover:bg-slate-50'
+                                    : 'bg-slate-100 border-slate-200 hover:bg-slate-200'
                                 }`}
                               >
-                                <CornerUpLeft size={11} color={isMe ? '#E0F2FE' : '#475569'} />
-                                <Text
-                                  className={`text-[10px] font-semibold ${
-                                    isMe ? 'text-sky-100' : 'text-slate-600'
-                                  }`}
-                                >
+                                <CornerUpLeft size={11} color="#475569" />
+                                <Text className="text-[10px] font-semibold text-slate-600">
                                   Reply
                                 </Text>
                               </Pressable>
@@ -1003,7 +1259,6 @@ export function ForumScreen({
                           </>
                         )}
                         </View>
-
                         {/* Overlapping WhatsApp Reaction Pill (visible ONLY when count > 0) */}
                         {msgReacts.length > 0 && (
                           <View
@@ -1186,16 +1441,16 @@ export function ForumScreen({
               >
                 <Paperclip size={16} color="#334155" />
               </Pressable>
-              <Pressable
+                            <Pressable
                 disabled={uploadingMedia}
-                onPress={() => handleAttach('IMAGE', 'image/*')}
+                onPress={() => startLiveCameraPreview('PHOTO')}
                 className="p-2.5 rounded-xl bg-slate-100 border border-slate-200 hover:bg-slate-200"
               >
                 <Camera size={16} color="#334155" />
               </Pressable>
               <Pressable
                 disabled={uploadingMedia}
-                onPress={() => handleAttach('VIDEO', 'video/*')}
+                onPress={() => startLiveCameraPreview('VIDEO')}
                 className="p-2.5 rounded-xl bg-slate-100 border border-slate-200 hover:bg-slate-200"
               >
                 <Video size={16} color="#334155" />
@@ -1405,6 +1660,153 @@ export function ForumScreen({
             )}
           </Pressable>
         </Pressable>
+      </Modal>
+
+            {/* Live Camera Photo & Video Capture Modal */}
+      <Modal
+        visible={captureMode !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={closeCaptureModal}
+      >
+        <View className="items-center justify-center flex-1 p-4 bg-black/75">
+          <View className="w-full max-w-xl overflow-hidden bg-white border shadow-2xl rounded-2xl border-slate-200">
+            <View className="flex-row items-center justify-between px-4 py-3 bg-slate-900">
+              <View className="flex-row items-center gap-2">
+                {captureMode === 'PHOTO' ? (
+                  <Camera size={16} color="#FFFFFF" />
+                ) : (
+                  <Video size={16} color="#FFFFFF" />
+                )}
+                <Text className="text-sm font-bold text-white">
+                  {captureMode === 'PHOTO' ? 'Live Camera Photo' : 'Live Video Recorder'}
+                </Text>
+              </View>
+              <Pressable onPress={closeCaptureModal} className="p-1 rounded-lg bg-slate-800">
+                <X size={16} color="#CBD5E1" />
+              </Pressable>
+            </View>
+
+            <View className="gap-3 p-4 bg-slate-950">
+              {cameraError ? (
+                <View className="items-center justify-center gap-2 px-4 py-10">
+                  <Text className="text-xs font-bold text-center text-rose-400">{cameraError}</Text>
+                  <Text className="text-[11px] text-slate-400 text-center">
+                    Allow browser Camera/Mic permission or upload a file from your device below.
+                  </Text>
+                </View>
+              ) : capturedPreview ? (
+                capturedPreview.mediaType === 'IMAGE' ? (
+                  <Image
+                    source={{ uri: capturedPreview.url }}
+                    style={{ width: '100%', height: 320, borderRadius: 12 }}
+                    resizeMode="contain"
+                  />
+                ) : (
+                  Platform.OS === 'web' &&
+                  React.createElement('video', {
+                    src: capturedPreview.url,
+                    controls: true,
+                    autoPlay: true,
+                    playsInline: true,
+                    style: { width: '100%', height: 320, borderRadius: 12, backgroundColor: '#000' },
+                  })
+                )
+              ) : (
+                Platform.OS === 'web' && (
+                  <View style={{ position: 'relative' }}>
+                    {React.createElement('video', {
+                      ref: liveVideoRef,
+                      autoPlay: true,
+                      muted: true,
+                      playsInline: true,
+                      style: {
+                        width: '100%',
+                        height: 320,
+                        objectFit: 'cover',
+                        borderRadius: 12,
+                        backgroundColor: '#000',
+                      },
+                    })}
+                    {recordingVideo && (
+                      <View
+                        style={{ position: 'absolute', top: 12, left: 12 }}
+                        className="flex-row items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-600"
+                      >
+                        <View className="w-2 h-2 bg-white rounded-full" />
+                        <Text className="text-[11px] font-bold text-white">
+                          REC 0:{String(videoSeconds).padStart(2, '0')}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                )
+              )}
+            </View>
+
+            <View className="flex-row flex-wrap items-center justify-between gap-2 px-4 py-3 bg-white border-t border-slate-200">
+              <Pressable
+                onPress={async () => {
+                  const target = captureMode === 'PHOTO' ? 'IMAGE' : 'VIDEO';
+                  const filter = captureMode === 'PHOTO' ? 'image/*' : 'video/*';
+                  closeCaptureModal();
+                  await handleAttach(target, filter);
+                }}
+                className="flex-row items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 border border-slate-200"
+              >
+                <Paperclip size={14} color="#334155" />
+                <Text className="text-xs font-bold text-slate-700">Choose File Instead</Text>
+              </Pressable>
+
+              <View className="flex-row items-center gap-2">
+                {capturedPreview ? (
+                  <>
+                    <Pressable
+                      onPress={() => captureMode && startLiveCameraPreview(captureMode)}
+                      className="px-3.5 py-2 rounded-xl bg-slate-100 border border-slate-200"
+                    >
+                      <Text className="text-xs font-bold text-slate-700">Retake</Text>
+                    </Pressable>
+                    <Pressable
+                      disabled={uploadingMedia}
+                      onPress={handleSendCapturedMedia}
+                      className="flex-row items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600"
+                    >
+                      <Send size={13} color="#FFFFFF" />
+                      <Text className="text-xs font-bold text-white">
+                        {uploadingMedia ? 'Sending...' : 'Send to Group'}
+                      </Text>
+                    </Pressable>
+                  </>
+                ) : !cameraError && captureMode === 'PHOTO' ? (
+                  <Pressable
+                    onPress={captureLivePhoto}
+                    className="flex-row items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600"
+                  >
+                    <Camera size={14} color="#FFFFFF" />
+                    <Text className="text-xs font-bold text-white">Capture Photo</Text>
+                  </Pressable>
+                ) : !cameraError && captureMode === 'VIDEO' ? (
+                  <Pressable
+                    onPress={toggleLiveVideoRecording}
+                    className={`flex-row items-center gap-1.5 px-4 py-2 rounded-xl ${
+                      recordingVideo ? 'bg-red-600' : 'bg-blue-600'
+                    }`}
+                  >
+                    {recordingVideo ? (
+                      <Square size={13} color="#FFFFFF" />
+                    ) : (
+                      <Video size={14} color="#FFFFFF" />
+                    )}
+                    <Text className="text-xs font-bold text-white">
+                      {recordingVideo ? 'Stop Recording' : 'Start Recording'}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+          </View>
+        </View>
       </Modal>
     </View>
   );

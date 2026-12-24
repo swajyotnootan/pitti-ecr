@@ -288,16 +288,20 @@ export interface ControlledDrawing {
 }
 
 export type HighlightKind = 'CHANGED' | 'ADDED' | 'REMOVED';
+export type HighlightShape = 'BOX' | 'CIRCLE' | 'TEXT';
 
 export interface DrawingHighlightAnnotation {
   id: string;
   kind: HighlightKind;
+  shape?: HighlightShape;
   /** Normalized [0..1] bounding box coordinates relative to drawing canvas */
   x: number;
   y: number;
   w: number;
   h: number;
   label?: string;
+  oldValue?: string;
+  newValue?: string;
   source?: 'AUTO' | 'MANUAL';
 }
 
