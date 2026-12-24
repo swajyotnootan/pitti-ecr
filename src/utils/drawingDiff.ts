@@ -370,21 +370,63 @@ export async function renderAnnotatedPngDataUrl(
     const palette = HIGHLIGHT_COLORS[ann.kind] || HIGHLIGHT_COLORS.CHANGED;
     const rx = ann.x * W;
     const ry = ann.y * H;
-    const rw = Math.max(18, ann.w * W);
-    const rh = Math.max(18, ann.h * H);
+    const rw = Math.max(20, ann.w * W);
+    const rh = Math.max(20, ann.h * H);
+    const shape = ann.shape || 'BOX';
+    const deltaStr =
+      ann.oldValue && ann.newValue
+        ? `${ann.oldValue} -> ${ann.newValue}`
+        : ann.newValue || ann.oldValue || '';
+    const detailText = [ann.label, deltaStr].filter(Boolean).join(': ');
+    const badgeText = `#${idx + 1}${detailText ? ` ${detailText}` : ` ${ann.kind}`}`;
 
     ctx.save();
-    ctx.fillStyle = palette.fill;
-    ctx.fillRect(rx, ry, rw, rh);
-    ctx.lineWidth = Math.max(2.5, Math.round(W / 320));
+    ctx.lineWidth = Math.max(2.5, Math.round(W / 300));
     ctx.strokeStyle = palette.stroke;
-    ctx.strokeRect(rx, ry, rw, rh);
+    ctx.fillStyle = palette.fill;
 
-    const badgeText = `#${idx + 1}${ann.label ? ` ${ann.label}` : ''}`;
+    if (shape === 'CIRCLE') {
+      const cx = rx + rw / 2;
+      const cy = ry + rh / 2;
+      const radius = Math.max(10, Math.min(rw, rh) / 2);
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Engineering center crosshair
+      ctx.lineWidth = Math.max(1.5, Math.round(W / 450));
+      ctx.beginPath();
+      ctx.moveTo(cx - radius * 1.25, cy);
+      ctx.lineTo(cx + radius * 1.25, cy);
+      ctx.moveTo(cx, cy - radius * 1.25);
+      ctx.lineTo(cx, cy + radius * 1.25);
+      ctx.stroke();
+    } else if (shape === 'TEXT') {
+      const fontSize = Math.max(12, Math.round(W / 62));
+      ctx.font = `bold ${fontSize}px Arial, sans-serif`;
+      const metrics = ctx.measureText(badgeText);
+      const boxW = Math.min(W * 0.55, metrics.width + 16);
+      const boxH = fontSize + 12;
+      const bx = Math.min(W - boxW - 6, Math.max(6, rx));
+      const by = Math.min(H - boxH - 6, Math.max(6, ry));
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(bx, by, boxW, boxH);
+      ctx.strokeRect(bx, by, boxW, boxH);
+      ctx.fillStyle = palette.badge;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(badgeText, bx + 8, by + boxH / 2);
+      ctx.restore();
+      return;
+    } else {
+      ctx.fillRect(rx, ry, rw, rh);
+      ctx.strokeRect(rx, ry, rw, rh);
+    }
+
     const fontSize = Math.max(11, Math.round(W / 68));
     ctx.font = `bold ${fontSize}px Arial, sans-serif`;
     const metrics = ctx.measureText(badgeText);
-    const pillW = Math.min(W * 0.45, metrics.width + 12);
+    const pillW = Math.min(W * 0.5, metrics.width + 12);
     const pillH = fontSize + 8;
     const pillX = Math.min(W - pillW - 4, Math.max(4, rx));
     const pillY = ry - pillH - 2 >= 4 ? ry - pillH - 2 : Math.min(H - pillH - 4, ry + 4);

@@ -37,6 +37,7 @@ import {
   DrawingComparison,
   DrawingHighlightAnnotation,
   HighlightKind,
+  HighlightShape,
 } from '@/types/qms';
 import { qmsApi } from '@/services/qmsApi';
 import { useAuth } from '@/context/AuthContext';
@@ -124,7 +125,10 @@ export function RevComparisonView({
   const [viewMode, setViewMode] = useState<StudioViewMode>('SIDE_BY_SIDE');
   const [overlayOpacity, setOverlayOpacity] = useState(0.55);
   const [toolMode, setToolMode] = useState<CanvasToolMode>('CHANGED');
+  const [shapeMode, setShapeMode] = useState<HighlightShape>('BOX');
   const [boxPreset, setBoxPreset] = useState<BoxSizePreset>('MEDIUM');
+  const [pendingOldVal, setPendingOldVal] = useState('');
+  const [pendingNewVal, setPendingNewVal] = useState('');
   const [pendingLabel, setPendingLabel] = useState('');
   const [annotations, setAnnotations] = useState<DrawingHighlightAnnotation[]>([]);
   const [canvasLayout, setCanvasLayout] = useState({ width: 640, height: 360 });
@@ -180,17 +184,21 @@ export function RevComparisonView({
     );
   }, [ecrDrawings, activeVaultDrawing]);
 
-  // Auto-load Vault ACTIVE (old) + ECR PROPOSED (new) into Studio when opened for new comparison
+  // Auto-load Vault ACTIVE (old) + ECR PROPOSED (new), or clone existing Old -> New base
   useEffect(() => {
     if (!showStudio || editingId != null) return;
     let cancelled = false;
     (async () => {
-      if (!oldPngUrl && activeVaultDrawing) {
+      let loadedOld = oldPngUrl;
+      if (!loadedOld && activeVaultDrawing) {
         setOldRev(activeVaultDrawing.revisionNo || 'REV-01');
         const raster = await toRasterPngDataUrl(qmsApi.drawingFileUrl(activeVaultDrawing.id)).catch(
           () => ''
         );
-        if (!cancelled && raster) setOldPngUrl(raster);
+        if (!cancelled && raster) {
+          loadedOld = raster;
+          setOldPngUrl(raster);
+        }
       }
       if (!newPngUrl && proposedEcrDrawing) {
         setNewRev(proposedEcrDrawing.revisionNo || 'REV-02');
@@ -198,6 +206,9 @@ export function RevComparisonView({
           () => ''
         );
         if (!cancelled && raster) setNewPngUrl(raster);
+      } else if (!newPngUrl && loadedOld && !cancelled) {
+        // When no new CAD file exists yet, clone Existing drawing so user can mark new changes directly on it
+        setNewPngUrl(loadedOld);
       }
     })();
     return () => {
@@ -235,6 +246,7 @@ export function RevComparisonView({
           }
           if (target === 'OLD') {
             setOldPngUrl(raster);
+            if (!newPngUrl) setNewPngUrl(raster);
             setAutoDiffUrl('');
           } else {
             setNewPngUrl(raster);
@@ -268,8 +280,19 @@ export function RevComparisonView({
     const raster = await toRasterPngDataUrl(qmsApi.drawingFileUrl(activeVaultDrawing.id));
     setOldRev(activeVaultDrawing.revisionNo || 'REV-01');
     setOldPngUrl(raster);
+    if (!newPngUrl) setNewPngUrl(raster);
     setAutoDiffUrl('');
     showToast(`Loaded ${activeVaultDrawing.revisionNo} from Vault`, 'success');
+  };
+
+  const handleCloneOldToNew = () => {
+    if (!oldPngUrl) {
+      showToast('Load an Existing / Old drawing first', 'info');
+      return;
+    }
+    setNewPngUrl(oldPngUrl);
+    setAutoDiffUrl('');
+    showToast('Existing drawing copied to New Revision — click diagram to add changes & data', 'success');
   };
 
   const handleApplyIllustrativeSchematic = async () => {
@@ -347,15 +370,22 @@ export function RevComparisonView({
     const newAnn: DrawingHighlightAnnotation = {
       id: `man-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       kind: toolMode as HighlightKind,
+      shape: shapeMode,
       x,
       y,
       w: size.w,
       h: size.h,
-      label: pendingLabel.trim() || `${HIGHLIGHT_COLORS[toolMode as HighlightKind].label}`,
+      label:
+        pendingLabel.trim() ||
+        (!pendingNewVal.trim() ? HIGHLIGHT_COLORS[toolMode as HighlightKind].label : undefined),
+      oldValue: pendingOldVal.trim() || undefined,
+      newValue: pendingNewVal.trim() || undefined,
       source: 'MANUAL',
     };
     setAnnotations((prev) => [...prev, newAnn]);
     setPendingLabel('');
+    setPendingOldVal('');
+    setPendingNewVal('');
   };
 
   const measuredMm = useMemo(() => {
@@ -382,10 +412,19 @@ export function RevComparisonView({
       return;
     }
 
+    const formatAnnText = (a: DrawingHighlightAnnotation, i: number) => {
+      const delta =
+        a.oldValue && a.newValue
+          ? `${a.oldValue} -> ${a.newValue}`
+          : a.newValue || a.oldValue || '';
+      const info = [a.label, delta].filter(Boolean).join(': ');
+      return `#${i + 1} [${a.kind}] ${info}`;
+    };
+
     const summaryText =
       highlightSummary.trim() ||
       (annotations.length > 0
-        ? annotations.map((a, i) => `#${i + 1} [${a.kind}] ${a.label || ''}`).join('; ')
+        ? annotations.map(formatAnnText).join('; ')
         : newCalloutNotes.trim() || 'Visual & engineering revision comparison recorded.');
 
     setSaving(true);
@@ -634,9 +673,20 @@ export function RevComparisonView({
               >
                 <Upload size={13} color="#FFFFFF" />
                 <Text className="text-xs font-bold text-white">
-                  {newPngUrl ? 'Replace New Drawing' : 'Upload New Drawing'}
+                  {newPngUrl ? 'Upload Different New Drawing' : 'Upload New Drawing'}
                 </Text>
               </Pressable>
+              {!!oldPngUrl && (
+                <Pressable
+                  onPress={handleCloneOldToNew}
+                  className="flex-row items-center gap-1.5 px-3 py-2 bg-emerald-50 border border-emerald-300 rounded-lg"
+                >
+                  <GitCompare size={13} color="#059669" />
+                  <Text className="text-xs font-bold text-emerald-700">
+                    Use Existing Drawing as New Rev Base
+                  </Text>
+                </Pressable>
+              )}
             </View>
 
             <View className="flex-row flex-wrap items-center gap-2">
@@ -812,9 +862,27 @@ export function RevComparisonView({
                 </Text>
               </Pressable>
 
-              {/* Box Size */}
+              {/* Shape + Size */}
               {toolMode !== 'MEASURE' && (
-                <View className="flex-row items-center gap-1 ml-1">
+                <View className="flex-row flex-wrap items-center gap-1.5 ml-1">
+                  {(
+                    [
+                      { id: 'BOX', label: 'Box' },
+                      { id: 'CIRCLE', label: 'Circle / Hole' },
+                      { id: 'TEXT', label: 'Data Tag' },
+                    ] as const
+                  ).map((sh) => (
+                    <Pressable
+                      key={sh.id}
+                      onPress={() => setShapeMode(sh.id)}
+                      className={`px-2 py-1 rounded ${
+                        shapeMode === sh.id ? 'bg-blue-500' : 'bg-slate-800'
+                      }`}
+                    >
+                      <Text className="text-[10px] font-bold text-white">{sh.label}</Text>
+                    </Pressable>
+                  ))}
+
                   {(['COMPACT', 'MEDIUM', 'WIDE'] as BoxSizePreset[]).map((sz) => (
                     <Pressable
                       key={sz}
@@ -831,13 +899,33 @@ export function RevComparisonView({
                 </View>
               )}
 
-              <TextInput
-                value={pendingLabel}
-                onChangeText={setPendingLabel}
-                placeholder="Callout label (e.g. 65.10mm M8 Hole) then click diagram..."
-                placeholderTextColor="#94A3B8"
-                className="flex-1 min-w-[210px] px-2.5 py-1.5 text-xs text-white bg-slate-800 border border-slate-700 rounded-lg"
-              />
+              {/* Direct Data Inputs placed onto the New Diagram */}
+              <View className="flex-row flex-wrap items-center gap-2 w-full pt-1">
+                <TextInput
+                  value={pendingLabel}
+                  onChangeText={setPendingLabel}
+                  placeholder="Feature / Dimension (e.g. M8 Hole)"
+                  placeholderTextColor="#94A3B8"
+                  className="flex-1 min-w-[160px] px-2.5 py-1.5 text-xs text-white bg-slate-800 border border-slate-700 rounded-lg"
+                />
+                <TextInput
+                  value={pendingOldVal}
+                  onChangeText={setPendingOldVal}
+                  placeholder="Old Value (opt, e.g. 62.0mm)"
+                  placeholderTextColor="#94A3B8"
+                  className="w-40 px-2.5 py-1.5 text-xs text-white bg-slate-800 border border-slate-700 rounded-lg"
+                />
+                <TextInput
+                  value={pendingNewVal}
+                  onChangeText={setPendingNewVal}
+                  placeholder="New Data (e.g. 65.10mm)"
+                  placeholderTextColor="#94A3B8"
+                  className="w-44 px-2.5 py-1.5 text-xs font-bold text-emerald-300 bg-slate-800 border border-emerald-700 rounded-lg"
+                />
+                <Text className="text-[11px] font-semibold text-amber-300">
+                  → Click anywhere on the New Revision diagram below to stamp it
+                </Text>
+              </View>
             </View>
           </View>
 
@@ -895,9 +983,40 @@ export function RevComparisonView({
                         </Text>
                       )}
 
-                      {/* Live Annotation Boxes */}
+                      {/* Live Annotation Boxes / Circles / Data Tags */}
                       {annotations.map((ann, idx) => {
                         const c = HIGHLIGHT_COLORS[ann.kind] || HIGHLIGHT_COLORS.CHANGED;
+                        const shape = ann.shape || 'BOX';
+                        const delta =
+                          ann.oldValue && ann.newValue
+                            ? `${ann.oldValue} → ${ann.newValue}`
+                            : ann.newValue || ann.oldValue || '';
+                        const tagText = [ann.label, delta].filter(Boolean).join(': ') || ann.kind;
+
+                        if (shape === 'TEXT') {
+                          return (
+                            <View
+                              key={ann.id}
+                              pointerEvents="none"
+                              style={{
+                                position: 'absolute',
+                                left: `${ann.x * 100}%`,
+                                top: `${ann.y * 100}%`,
+                                backgroundColor: '#FFFFFF',
+                                borderWidth: 2,
+                                borderColor: c.stroke,
+                                paddingHorizontal: 7,
+                                paddingVertical: 3,
+                                borderRadius: 6,
+                              }}
+                            >
+                              <Text style={{ color: c.badge }} className="text-[10px] font-extrabold">
+                                #{idx + 1} {tagText}
+                              </Text>
+                            </View>
+                          );
+                        }
+
                         return (
                           <View
                             key={ann.id}
@@ -911,13 +1030,13 @@ export function RevComparisonView({
                               borderWidth: 2,
                               borderColor: c.stroke,
                               backgroundColor: c.fill,
-                              borderRadius: 4,
+                              borderRadius: shape === 'CIRCLE' ? 999 : 4,
                             }}
                           >
                             <View
                               style={{
                                 position: 'absolute',
-                                top: -16,
+                                top: -17,
                                 left: 0,
                                 backgroundColor: c.badge,
                                 paddingHorizontal: 5,
@@ -926,7 +1045,7 @@ export function RevComparisonView({
                               }}
                             >
                               <Text className="text-[9px] font-bold text-white" numberOfLines={1}>
-                                #{idx + 1} {ann.label || ann.kind}
+                                #{idx + 1} {tagText}
                               </Text>
                             </View>
                           </View>
@@ -1039,8 +1158,28 @@ export function RevComparisonView({
                         prev.map((p) => (p.id === ann.id ? { ...p, label: txt } : p))
                       )
                     }
-                    placeholder="Describe dimension/feature change..."
-                    className="flex-1 px-2 py-1 text-xs text-slate-900 bg-slate-50 border rounded border-slate-200"
+                    placeholder="Feature / dimension..."
+                    className="flex-1 min-w-[140px] px-2 py-1 text-xs text-slate-900 bg-slate-50 border rounded border-slate-200"
+                  />
+                  <TextInput
+                    value={ann.oldValue || ''}
+                    onChangeText={(txt) =>
+                      setAnnotations((prev) =>
+                        prev.map((p) => (p.id === ann.id ? { ...p, oldValue: txt } : p))
+                      )
+                    }
+                    placeholder="Old value"
+                    className="w-28 px-2 py-1 text-xs text-slate-700 bg-slate-50 border rounded border-slate-200"
+                  />
+                  <TextInput
+                    value={ann.newValue || ''}
+                    onChangeText={(txt) =>
+                      setAnnotations((prev) =>
+                        prev.map((p) => (p.id === ann.id ? { ...p, newValue: txt } : p))
+                      )
+                    }
+                    placeholder="New value"
+                    className="w-28 px-2 py-1 text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded"
                   />
                   <Pressable
                     onPress={() =>
