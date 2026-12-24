@@ -1073,7 +1073,7 @@ useEffect(() => { loadVault(); }, []);
                       className="flex-row items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50"
                     >
                       <X size={14} color="#334155" />
-                      <Text className="text-slate-700 text-xs font-semibold">Remove</Text>
+                      <Text className="text-xs font-semibold text-slate-700">Remove</Text>
                     </Pressable>
                   ) : (
                     <Pressable
@@ -1081,7 +1081,7 @@ useEffect(() => { loadVault(); }, []);
                       className="flex-row items-center gap-1.5 bg-slate-900 px-3.5 py-2.5 rounded-xl"
                     >
                       <FileUp size={14} color="#FFFFFF" />
-                      <Text className="text-white text-xs font-bold">Attach drawing</Text>
+                      <Text className="text-xs font-bold text-white">Attach drawing</Text>
                     </Pressable>
                   )}
                 </View>
@@ -1095,7 +1095,7 @@ useEffect(() => { loadVault(); }, []);
                       value={proposedRevision}
                       onChangeText={setProposedRevision}
                       placeholder="Proposed revision (e.g. REV-06)"
-                      className="w-56 border border-emerald-300 rounded-xl px-3 py-2 text-xs bg-white"
+                      className="w-56 px-3 py-2 text-xs bg-white border border-emerald-300 rounded-xl"
                     />
                   </View>
                 ) : (
@@ -1465,10 +1465,19 @@ useEffect(() => { loadVault(); }, []);
                       <Text className="text-[11px] font-semibold text-slate-600 mb-1">
                         {c.label}
                       </Text>
-                      <TextInput
+                                            <TextInput
                         value={c.val}
-                        onChangeText={c.set}
-                        keyboardType="numeric"
+                        onChangeText={(text) => {
+                          const cleaned = text.replace(/[^0-9.]/g, '');
+                          const parts = cleaned.split('.');
+                          const nextVal =
+                            parts.length > 2
+                              ? `${parts[0]}.${parts.slice(1).join('')}`
+                              : cleaned;
+                          c.set(nextVal);
+                        }}
+                        keyboardType="decimal-pad"
+                        inputMode="decimal"
                         placeholder="0"
                         placeholderTextColor="#94A3B8"
                         className="bg-white border border-slate-300 rounded-lg px-3 h-[38px] text-sm text-slate-900"

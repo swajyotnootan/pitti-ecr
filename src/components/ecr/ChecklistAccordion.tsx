@@ -59,14 +59,22 @@ interface ItemDraft {
 const SECTION_ORDER = ['HSE', 'ENGINEERING', 'MACHINE_SETTER', 'PRODUCTION_MGR', 'QUALITY', 'PURCHASE'];
 
 const SECTION_RECOMMENDED_ROLES: Record<string, string[]> = {
-  HSE: ['HSE', 'HOD_QA', 'PLANT_HEAD'],
+  HSE: ['HSE', 'ENGINEERING', 'HOD_QA'],
   ENGINEERING: ['ENGINEERING', 'ENGINEERING_MGR'],
   MACHINE_SETTER: ['PRODUCTION', 'ENGINEERING'],
-  PRODUCTION_MGR: ['PRODUCTION', 'PLANT_HEAD'],
+  PRODUCTION_MGR: ['PRODUCTION'],
   QUALITY: ['QUALITY', 'HOD_QA'],
   PURCHASE: ['PURCHASE'],
 };
 
+const SECTION_OWNER_ROLES: Record<string, string[]> = {
+  HSE: ['HSE'],
+  ENGINEERING: ['ENGINEERING', 'ENGINEERING_MGR'],
+  MACHINE_SETTER: ['PRODUCTION'],
+  PRODUCTION_MGR: ['PRODUCTION'],
+  QUALITY: ['QUALITY', 'HOD_QA'],
+  PURCHASE: ['PURCHASE'],
+};
 function deriveInitials(fullName: string): string {
   const parts = fullName.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return '';
@@ -88,18 +96,22 @@ export function ChecklistAccordion({
 }: ChecklistAccordionProps) {
   const { user: currentUser } = useAuth();
 
-    const canAssignChecklist =
+      const canAssignChecklist =
     !readOnly &&
     !!currentUser &&
-    ['ENGINEERING', 'ENGINEERING_MGR', 'QUALITY', 'HOD_QA', 'PRODUCTION', 'ADMIN'].includes(
-      currentUser.role
-    );
+    currentUser.role === 'ENGINEERING_MGR';
   const { showToast } = useToast();
   const [users, setUsers] = useState<UserSummary[]>(propUsers || []);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({
     ENGINEERING: true,
     QUALITY: true,
   });
+
+    const canViewAllSections =
+    canAssignChecklist ||
+    (!!currentUser && ['PLANT_HEAD', 'GM', 'ADMIN'].includes(currentUser.role));
+
+    
   const [drafts, setDrafts] = useState<Record<number, ItemDraft>>({});
   const [savingId, setSavingId] = useState<number | null>(null);
   const [autoFillingTarget, setAutoFillingTarget] = useState<string | null>(null);
@@ -149,7 +161,9 @@ export function ChecklistAccordion({
     return users.find((u) => u.fullName?.trim().toLowerCase() === target);
   };
 
-    const grouped = SECTION_ORDER.map((code) => {
+      const myNameLower = currentUser?.fullName?.trim().toLowerCase() || '';
+
+  const grouped = SECTION_ORDER.map((code) => {
     const sectionItems = items.filter((i) => i.sectionCode === code);
     const title = sectionItems[0]?.sectionTitle || code;
     const applicableCount = sectionItems.filter((i) => i.applicability === 'APPLICABLE').length;
@@ -164,8 +178,30 @@ export function ChecklistAccordion({
         !!i.initials &&
         !!i.implementationDate
     ).length;
-    return { code, title, items: sectionItems, applicableCount, assignedCount, completedCount };
+    const hasMyTask = sectionItems.some(
+      (i) =>
+        i.applicability === 'APPLICABLE' &&
+        !!i.championName &&
+        i.championName.trim().toLowerCase() === myNameLower
+    );
+    const ownsSectionByRole =
+      !!currentUser && (SECTION_OWNER_ROLES[code] || []).includes(currentUser.role);
+
+    return {
+      code,
+      title,
+      items: sectionItems,
+      applicableCount,
+      assignedCount,
+      completedCount,
+      hasMyTask,
+      ownsSectionByRole,
+    };
   });
+
+  const visibleSections = canViewAllSections
+    ? grouped
+    : grouped.filter((s) => s.hasMyTask || (s.ownsSectionByRole && s.applicableCount > 0));
 
   const handleQuickToggle = async (item: ChecklistItem) => {
     if (readOnly) return;
@@ -248,9 +284,12 @@ export function ChecklistAccordion({
   };
 
 
-    const pickDefaultChampion = (sectionCode: string): UserSummary | undefined => {
+      const pickDefaultChampion = (sectionCode: string): UserSummary | undefined => {
     const recRoles = SECTION_RECOMMENDED_ROLES[sectionCode] || [];
-    const activePool = users.filter((u) => u.active !== false);
+    // Never auto-assign executive approvers (PLANT_HEAD / GM) to operational checklist tasks
+    const activePool = users.filter(
+      (u) => u.active !== false && u.role !== 'PLANT_HEAD' && u.role !== 'GM' && u.role !== 'ADMIN'
+    );
 
     const scoreUser = (u: UserSummary) => {
       let score = 0;
@@ -261,9 +300,8 @@ export function ChecklistAccordion({
     };
 
     const sorted = [...activePool].sort((a, b) => scoreUser(b) - scoreUser(a));
-    return sorted[0] || currentUser || undefined;
+    return sorted[0] || undefined;
   };
-
     const totalUnassignedApplicable = items.filter(
     (i) => i.applicability === 'APPLICABLE' && (!i.championName || !i.targetDate)
   ).length;
@@ -364,8 +402,9 @@ export function ChecklistAccordion({
     ? SECTION_RECOMMENDED_ROLES[pickerItem.sectionCode] || []
     : [];
 
-  const filteredPickerUsers = users
+    const filteredPickerUsers = users
     .filter((u) => {
+      if (u.role === 'PLANT_HEAD' || u.role === 'GM') return false;
       const q = pickerQuery.trim().toLowerCase();
       if (!q) return true;
       return (
@@ -387,7 +426,7 @@ export function ChecklistAccordion({
 
             {/* Form 2 Official Document Header (Matches PDF Page 2) */}
       {ecrMeta && (
-        <View className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm gap-2">
+        <View className="gap-2 p-4 bg-white border shadow-sm border-slate-200 rounded-2xl">
           <View className="flex-row flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
             <View>
               <Text className="text-[10px] font-bold uppercase tracking-wider text-blue-600">
@@ -422,15 +461,17 @@ export function ChecklistAccordion({
             {/* Header Banner */}
       <View className="flex-row flex-wrap items-center justify-between gap-3 p-4 shadow-sm bg-slate-900 rounded-2xl">
         <View className="flex-1 min-w-[220px]">
-          <Text className="text-sm font-bold text-white">
+                    <Text className="text-sm font-bold text-white">
             8. 6-Department Implementation Checklist (Rule C2 & C5)
           </Text>
-                    <Text className="mt-1 text-xs text-slate-300">
-            Assign a Champion &amp; Target Date, then save — each Champion signs &amp; completes their task from their Dashboard.
+          <Text className="mt-1 text-xs text-slate-300">
+            {canViewAllSections
+              ? 'Engineering Manager assigns Champions & Target Dates across all 6 departments; each Champion signs & completes their section.'
+              : `Showing only your assigned / department section(s) for ${currentUser?.fullName || 'your account'} — click Complete & Sign on your tasks.`}
           </Text>
         </View>
 
-        {!readOnly && totalUnassignedApplicable > 0 && (
+              {canAssignChecklist && totalUnassignedApplicable > 0 && (
           <Pressable
             disabled={!!autoFillingTarget}
             onPress={() => handleAutoAssign()}
@@ -450,10 +491,29 @@ export function ChecklistAccordion({
         )}
       </View>
 
-      {grouped.map((section) => {
-        const isOpen = !!expanded[section.code];
+            {visibleSections.length === 0 && (
+        <View className="items-center justify-center p-8 bg-white border border-slate-200 rounded-2xl">
+          <Text className="text-sm font-bold text-slate-700">
+            No Checklist Tasks Assigned to Your Department Yet
+          </Text>
+          <Text className="mt-1 text-xs text-center text-slate-500">
+            The Engineering Manager will assign applicable tasks here, or your section currently has no applicable items.
+          </Text>
+        </View>
+      )}
+
+      {visibleSections.map((section) => {
+        const isOpen = expanded[section.code] ?? !canViewAllSections;
         const allNa = section.applicableCount === 0;
         const sectionCatalog = customOptions.filter((o) => o.sectionCode === section.code);
+        const displayItems = canViewAllSections
+          ? section.items
+          : section.items.filter((i) => {
+              if (i.applicability !== 'APPLICABLE') return false;
+              const isMine =
+                !!i.championName && i.championName.trim().toLowerCase() === myNameLower;
+              return section.ownsSectionByRole ? true : isMine;
+            });
 
         return (
           <Animated.View
@@ -464,7 +524,10 @@ export function ChecklistAccordion({
             {/* Section Accordion Header */}
             <Pressable
               onPress={() =>
-                setExpanded((prev) => ({ ...prev, [section.code]: !prev[section.code] }))
+                setExpanded((prev) => ({
+                  ...prev,
+                  [section.code]: !(prev[section.code] ?? !canViewAllSections),
+                }))
               }
               className="px-5 py-3.5 flex-row items-center justify-between bg-slate-50 border-b border-slate-200"
             >
@@ -559,7 +622,7 @@ export function ChecklistAccordion({
 
             {isOpen && (
               <Animated.View entering={FadeIn.duration(180)} className="divide-y divide-slate-100">
-                {section.items.map((item) => {
+                                {displayItems.map((item) => {
                   const d = drafts[item.id] || {
                     applicability: item.applicability,
                     itemLabel: item.itemLabel,
@@ -829,9 +892,9 @@ export function ChecklistAccordion({
         </View>
         <View className="flex-row flex-wrap gap-2">
           {complianceDocs.map((doc) => (
-            <Pressable
+                       <Pressable
               key={doc.id}
-              disabled={readOnly}
+              disabled={!canAssignChecklist}
               onPress={() => handleToggleCompliance(doc)}
               className={`px-3 py-2 rounded-lg border ${
                 doc.applicable

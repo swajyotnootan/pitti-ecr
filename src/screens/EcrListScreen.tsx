@@ -9,7 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { ArrowRight, Eye, FileText, Search } from 'lucide-react-native';
+import { ArrowRight, Eye, FileText, MessageSquare, Search } from 'lucide-react-native';
 import { EcrDetailBundle, EcrRecord, UserSummary } from '@/types/qms';
 import { qmsApi } from '@/services/qmsApi';
 import { getStoredToken } from '@/services/apiClient';
@@ -31,9 +31,11 @@ const STATUS_FILTERS = [
 export function EcrListScreen({
   plantCode,
   onOpenEcr,
+  onOpenForum,
 }: {
   plantCode: string;
   onOpenEcr: (id: number) => void;
+  onOpenForum?: (id: number) => void;
 }) {
   const { showToast } = useToast();
   const [query, setQuery] = useState('');
@@ -129,7 +131,7 @@ export function EcrListScreen({
         {/* Clean Search & Filter Bar */}
         <View className="w-full overflow-hidden bg-white border shadow-sm rounded-2xl border-slate-200">
           <View style={{ backgroundColor: '#27272A' }} className="h-1" />
-          <View className="p-4 gap-3">
+          <View className="gap-3 p-4">
             <View className="flex-row flex-wrap items-center justify-between gap-3">
               <View className="flex-row items-center gap-2.5">
                 <View
@@ -163,7 +165,7 @@ export function EcrListScreen({
                   style={{ backgroundColor: '#27272A' }}
                   className="px-3.5 py-1.5 rounded-lg"
                 >
-                  <Text className="text-white text-xs font-bold">Search</Text>
+                  <Text className="text-xs font-bold text-white">Search</Text>
                 </Pressable>
               </View>
             </View>
@@ -253,8 +255,8 @@ export function EcrListScreen({
             >
               Status
             </Text>
-            <Text
-              style={{ width: 120 }}
+                        <Text
+              style={{ width: 162 }}
               className="text-[10.5px] font-bold uppercase tracking-wider text-slate-200 text-center"
             >
               Action
@@ -262,7 +264,7 @@ export function EcrListScreen({
           </View>
 
           {items.length === 0 ? (
-            <View className="py-12 items-center justify-center bg-white">
+            <View className="items-center justify-center py-12 bg-white">
               <Text className="text-xs font-semibold text-slate-400">
                 {loading ? 'Loading ECR records...' : 'No ECR records found.'}
               </Text>
@@ -318,8 +320,8 @@ export function EcrListScreen({
                       <StatusBadge status={ecr.status} />
                     </View>
 
-                    {/* Action */}
-                    <View style={{ width: 120 }} className="items-center justify-center">
+                                        {/* Action */}
+                    <View style={{ width: 162 }} className="flex-row items-center justify-center gap-2">
                       {isClosed ? (
                         <Pressable
                           disabled={isLoadingPreview}
@@ -327,7 +329,7 @@ export function EcrListScreen({
                             e?.stopPropagation?.();
                             handleOpenPreview(ecr.id);
                           }}
-                          className="flex-row items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 shadow-sm w-[96px]"
+                          className="flex-row items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 shadow-sm w-[92px]"
                         >
                           {isLoadingPreview ? (
                             <ActivityIndicator size="small" color="#FFFFFF" />
@@ -344,10 +346,23 @@ export function EcrListScreen({
                             e?.stopPropagation?.();
                             onOpenEcr(ecr.id);
                           }}
-                          className="flex-row items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-50 border border-blue-200 hover:bg-blue-100 w-[96px]"
+                          className="flex-row items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-50 border border-blue-200 hover:bg-blue-100 w-[92px]"
                         >
                           <Text className="text-[11px] font-bold text-blue-700">Open</Text>
                           <ArrowRight size={12} color="#1D4ED8" />
+                        </Pressable>
+                      )}
+
+                      {onOpenForum && (
+                        <Pressable
+                          onPress={(e: any) => {
+                            e?.stopPropagation?.();
+                            onOpenForum(ecr.id);
+                          }}
+                          className="items-center justify-center border w-9 h-9 rounded-xl bg-slate-100 border-slate-200 hover:bg-sky-50 hover:border-blue-300"
+                          accessibilityLabel={`Open Forum for ECR ${ecr.ecrNumber}`}
+                        >
+                          <MessageSquare size={15} color="#2563EB" />
                         </Pressable>
                       )}
                     </View>

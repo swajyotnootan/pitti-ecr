@@ -15,13 +15,13 @@ function getAudioContext() {
 function playTwoToneChime(ctx: any) {
   const now = ctx.currentTime;
 
-  const playNote = (freq: number, startOffset: number, duration: number) => {
+  const playNote = (freq: number, startOffset: number, duration: number, peakGain = 0.65) => {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    osc.type = 'sine';
+    osc.type = 'triangle';
     osc.frequency.setValueAtTime(freq, now + startOffset);
     gain.gain.setValueAtTime(0.0001, now + startOffset);
-    gain.gain.exponentialRampToValueAtTime(0.18, now + startOffset + 0.02);
+    gain.gain.exponentialRampToValueAtTime(peakGain, now + startOffset + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
     osc.connect(gain);
     gain.connect(ctx.destination);
@@ -29,8 +29,8 @@ function playTwoToneChime(ctx: any) {
     osc.stop(now + startOffset + duration);
   };
 
-  playNote(880, 0, 0.18);      // A5
-  playNote(1174.66, 0.14, 0.28); // D6
+  playNote(880, 0, 0.24, 0.6);       // A5
+  playNote(1174.66, 0.14, 0.36, 0.68); // D6
 }
 
 export async function unlockNotificationAudio() {

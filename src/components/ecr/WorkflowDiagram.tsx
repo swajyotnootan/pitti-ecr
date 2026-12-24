@@ -101,9 +101,9 @@ export function WorkflowDiagram({ bundle, onJumpTab }: WorkflowDiagramProps) {
           ? `Reviewed by ${[r.leaderEngMgrName, r.leaderQaMgrName].filter(Boolean).join(' & ')}${r.engineeringAlertGenerated ? ' • Alert raised' : ''}${r.customerApprovalRequired ? ' • Customer approval required' : ''}`
           : r.feasibilityComments || 'Awaiting technical & cost impact review',
       timestamp: r.feasibilityDate || r.leaderEngMgrSignedAt?.slice(0, 10) || r.leaderQaMgrSignedAt?.slice(0, 10),
-      state: isRejected
+            state: isRejected
         ? 'rejected'
-        : r.leaderEngMgrSignedAt || r.leaderQaMgrSignedAt || approvedSlots.length > 0 || currentIdx > 1
+        : (r.leaderEngMgrSignedAt && r.leaderQaMgrSignedAt) || approvedSlots.length > 0 || currentIdx > 1
         ? 'done'
         : r.status === 'FEASIBILITY_REVIEW'
         ? 'active'
@@ -127,7 +127,7 @@ export function WorkflowDiagram({ bundle, onJumpTab }: WorkflowDiagramProps) {
         ? 'rejected'
         : (pendingRequiredSlots.length === 0 && approvedSlots.length > 0) || currentIdx > 2
         ? 'done'
-        : r.status === 'PENDING_APPROVAL' || r.leaderEngMgrSignedAt || r.leaderQaMgrSignedAt || approvedSlots.length > 0
+        : r.status === 'PENDING_APPROVAL' || (r.leaderEngMgrSignedAt && r.leaderQaMgrSignedAt) || approvedSlots.length > 0
         ? 'active'
         : 'pending',
       icon: ShieldCheck,

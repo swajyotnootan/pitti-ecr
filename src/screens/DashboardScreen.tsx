@@ -107,14 +107,14 @@ export function DashboardScreen({ plantCode, onOpenEcr, onNewEcr, onViewAll }: D
     >
       <View className="flex-row flex-wrap items-center justify-between gap-3">
         <View>
-          <Text className="text-slate-900 font-extrabold text-xl">ECR Executive Command Center</Text>
+          <Text className="text-xl font-extrabold text-slate-900">ECR Executive Command Center</Text>
           <Text className="text-slate-500 text-xs mt-0.5">
             {plantCode ? `Plant Scope: ${plantCode}` : 'All Pitti Plants'} • SLA Target: {kpis?.slaTargetDays ?? 10} Days
           </Text>
         </View>
         {canInitiateEcr && (
           <Pressable onPress={onNewEcr} className="bg-red-600 px-4 py-2.5 rounded-xl flex-row items-center gap-2 shadow-sm">
-            <Text className="text-white font-bold text-xs">+ Raise New ECR</Text>
+            <Text className="text-xs font-bold text-white">+ Raise New ECR</Text>
           </Pressable>
         )}
       </View>
@@ -177,7 +177,7 @@ export function DashboardScreen({ plantCode, onOpenEcr, onNewEcr, onViewAll }: D
           <View className="flex-row items-center gap-2">
             <ClipboardCheck size={17} color="#2563EB" />
             <View>
-              <Text className="text-slate-900 font-bold text-sm">
+              <Text className="text-sm font-bold text-slate-900">
                 My Pending Action Items ({user?.fullName})
               </Text>
               <Text className="text-[11px] text-slate-500">
@@ -208,7 +208,7 @@ export function DashboardScreen({ plantCode, onOpenEcr, onNewEcr, onViewAll }: D
             {myTasks?.trainingSignoffs.map((t) => (
               <View
                 key={`trn-${t.signoffId}`}
-                className="p-3 rounded-xl border border-blue-200 bg-blue-50/40 gap-2"
+                className="gap-2 p-3 border border-blue-200 rounded-xl bg-blue-50/40"
               >
                 <View className="flex-row flex-wrap items-center justify-between gap-2">
                   <View className="flex-1 min-w-[210px]">
@@ -256,7 +256,7 @@ export function DashboardScreen({ plantCode, onOpenEcr, onNewEcr, onViewAll }: D
             {myTasks?.checklistTasks.map((c) => (
               <View
                 key={`chk-${c.itemId}`}
-                className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/40 flex-row flex-wrap items-center justify-between gap-2"
+                className="flex-row flex-wrap items-center justify-between gap-2 p-3 border rounded-xl border-emerald-200 bg-emerald-50/40"
               >
                 <View className="flex-1 min-w-[210px]">
                   <Text className="text-xs font-bold text-emerald-950">
@@ -293,7 +293,7 @@ export function DashboardScreen({ plantCode, onOpenEcr, onNewEcr, onViewAll }: D
               <Pressable
                 key={`ldr-${l.ecrId}-${l.leaderType}`}
                 onPress={() => onOpenEcr(l.ecrId, 'overview')}
-                className="p-3 rounded-xl border border-amber-200 bg-amber-50/40 flex-row items-center justify-between gap-2"
+                className="flex-row items-center justify-between gap-2 p-3 border rounded-xl border-amber-200 bg-amber-50/40"
               >
                 <View className="flex-1">
                   <Text className="text-xs font-bold text-amber-950">
@@ -313,7 +313,7 @@ export function DashboardScreen({ plantCode, onOpenEcr, onNewEcr, onViewAll }: D
               <Pressable
                 key={`app-${a.approvalId}`}
                onPress={() => onOpenEcr(a.ecrId, 'approvals')}
-                className="p-3 rounded-xl border border-slate-200 bg-slate-50 flex-row items-center justify-between gap-2"
+                className="flex-row items-center justify-between gap-2 p-3 border rounded-xl border-slate-200 bg-slate-50"
               >
                 <View className="flex-1">
                   <Text className="text-xs font-bold text-slate-900">
@@ -334,7 +334,7 @@ export function DashboardScreen({ plantCode, onOpenEcr, onNewEcr, onViewAll }: D
 
       {/* Existing Checklist Progress, Recent ECRs, and Charts */}
       <AnimatedCard delay={240} className="p-4">
-        <Text className="text-slate-900 font-bold text-sm mb-3">Cross-Functional Checklist Execution Progress</Text>
+        <Text className="mb-3 text-sm font-bold text-slate-900">Cross-Functional Checklist Execution Progress</Text>
         <View className="gap-3">
           {(kpis?.departmentProgress || []).map((dept) => {
             const pct = dept.applicableCount > 0 ? Math.round((dept.completedCount * 100) / dept.applicableCount) : 100;
@@ -353,32 +353,56 @@ export function DashboardScreen({ plantCode, onOpenEcr, onNewEcr, onViewAll }: D
 
       <AnimatedCard delay={290} className="p-4">
         <View className="flex-row items-center justify-between mb-3">
-          <Text className="text-slate-900 font-bold text-sm">Recent Engineering Change Requests</Text>
+          <Text className="text-sm font-bold text-slate-900">Recent Engineering Change Requests</Text>
           <Pressable onPress={onViewAll} className="flex-row items-center gap-1">
-            <Text className="text-blue-600 text-xs font-bold">View Register</Text>
+            <Text className="text-xs font-bold text-blue-600">View Register</Text>
             <ArrowRight size={14} color="#2563EB" />
           </Pressable>
         </View>
 
-        <View className="divide-y divide-slate-100">
-          {recentEcrs.map((ecr) => (
-            <Pressable key={ecr.id} onPress={() => onOpenEcr(ecr.id)} className="py-3 flex-row flex-wrap items-center justify-between gap-2">
-              <View className="flex-1 min-w-[210px]">
-                <View className="flex-row items-center gap-2">
-                  <Text className="text-slate-900 font-bold text-sm">ECR {ecr.ecrNumber}</Text>
-                  <Text className="text-xs text-slate-400">• {ecr.plantCode}</Text>
-                  {ecr.retrospectiveWarning && <AlertTriangle size={13} color="#D97706" />}
+                <View className="divide-y divide-slate-100">
+          {recentEcrs.map((ecr) => {
+            const isClosed = ecr.status === 'CLOSED';
+            return (
+              <Pressable
+                key={ecr.id}
+                onPress={() => (isClosed ? onViewAll() : onOpenEcr(ecr.id))}
+                className="flex-row flex-wrap items-center justify-between gap-2 py-3"
+              >
+                <View className="flex-1 min-w-[210px]">
+                  <View className="flex-row items-center gap-2">
+                    <Text className="text-sm font-bold text-slate-900">ECR {ecr.ecrNumber}</Text>
+                    <Text className="text-xs text-slate-400">• {ecr.plantCode}</Text>
+                    {ecr.retrospectiveWarning && <AlertTriangle size={13} color="#D97706" />}
+                  </View>
+                  <Text className="text-slate-700 text-xs font-medium mt-0.5">
+                    {ecr.partName} ({ecr.drawingNumber || ecr.partNumber || 'No Drg'}) — {ecr.customerName || 'Internal'}
+                  </Text>
+                  <Text className="text-slate-400 text-[11px] mt-0.5">
+                    Issued: {ecr.issueDate} • Target: {ecr.targetImplementationDate || '—'}
+                  </Text>
                 </View>
-                <Text className="text-slate-700 text-xs font-medium mt-0.5">
-                  {ecr.partName} ({ecr.drawingNumber || ecr.partNumber || 'No Drg'}) — {ecr.customerName || 'Internal'}
-                </Text>
-                <Text className="text-slate-400 text-[11px] mt-0.5">
-                  Issued: {ecr.issueDate} • Target: {ecr.targetImplementationDate || '—'}
-                </Text>
-              </View>
-              <StatusBadge status={ecr.status} />
-            </Pressable>
-          ))}
+                <View className="flex-row items-center gap-2">
+                  <StatusBadge status={ecr.status} />
+                  <View
+                    className={`px-2.5 py-1 rounded-lg border ${
+                      isClosed
+                        ? 'bg-emerald-600 border-emerald-600'
+                        : 'bg-blue-50 border-blue-200'
+                    }`}
+                  >
+                    <Text
+                      className={`text-[11px] font-bold ${
+                        isClosed ? 'text-white' : 'text-blue-700'
+                      }`}
+                    >
+                      {isClosed ? 'View in Register' : 'Open →'}
+                    </Text>
+                  </View>
+                </View>
+              </Pressable>
+            );
+          })}
         </View>
       </AnimatedCard>
 

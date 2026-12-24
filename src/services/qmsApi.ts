@@ -465,17 +465,159 @@ export const qmsApi = {
   markAllNotificationsRead: () =>
     apiRequest<void>('/notifications/read-all', { method: 'POST' }),
 
-  listForumGroups: () =>
-    apiRequest<{ id: number; name: string; description: string; ecrId?: number; ecrNumber?: string; systemGenerated: boolean; memberCount: number; lastMessageAt?: string }[]>('/forum/groups'),
+  
+      listForumGroups: () =>
+    apiRequest<{
+      id: number;
+      name: string;
+      description: string;
+      ecrId?: number;
+      ecrNumber?: string;
+      status?: string;
+      plantCode?: string;
+      systemGenerated: boolean;
+      memberCount: number;
+      lastMessageAt?: string;
+      members?: {
+        id: number;
+        fullName: string;
+        role: string;
+        department: string;
+        profileImage?: string;
+        ecrRoles: string[];
+      }[];
+      
+    }[]>('/forum/groups'),
+
+  getForumGroupForEcr: (ecrId: number) =>
+    apiRequest<{
+      id: number;
+      name: string;
+      description: string;
+      ecrId?: number;
+      ecrNumber?: string;
+      status?: string;
+      plantCode?: string;
+      systemGenerated: boolean;
+      memberCount: number;
+      lastMessageAt?: string;
+      members?: {
+        id: number;
+        fullName: string;
+        role: string;
+        department: string;
+        profileImage?: string;
+        ecrRoles: string[];
+      }[];
+    }>(`/forum/ecrs/${ecrId}/group`),
 
   listForumMessages: (groupId: number) =>
-    apiRequest<{ id: number; groupId: number; senderName: string; senderRole: string; content: string; createdAt: string }[]>(`/forum/groups/${groupId}/messages`),
+    apiRequest<{
+      id: number;
+      groupId: number;
+      senderId: number;
+      senderName: string;
+      senderRole: string;
+      senderProfileImage?: string;
+      content: string;
+      mediaType: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'DOCUMENT';
+      mediaFileName?: string;
+      mediaContentType?: string;
+      mediaSize?: number;
+      hasMedia: boolean;
+      replyToSender?: string;
+      replyToPreview?: string;
+      createdAt: string;
+      reactions?: { emoji: string; count: number; reactedByMe: boolean }[];
+    }[]>(`/forum/groups/${groupId}/messages`),
 
-  sendForumMessage: (groupId: number, content: string) =>
-    apiRequest<{ id: number; groupId: number; senderName: string; senderRole: string; content: string; createdAt: string }>(`/forum/groups/${groupId}/messages`, {
+  sendForumMessage: (
+    groupId: number,
+    content: string,
+    replyToSender?: string,
+    replyToPreview?: string
+  ) =>
+    apiRequest<{
+      id: number;
+      groupId: number;
+      senderId: number;
+      senderName: string;
+      senderRole: string;
+      senderProfileImage?: string;
+      content: string;
+      mediaType: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'DOCUMENT';
+      mediaFileName?: string;
+      mediaContentType?: string;
+      mediaSize?: number;
+      hasMedia: boolean;
+      replyToSender?: string;
+      replyToPreview?: string;
+      createdAt: string;
+      reactions?: { emoji: string; count: number; reactedByMe: boolean }[];
+    }>(`/forum/groups/${groupId}/messages`, {
       method: 'POST',
+      body: JSON.stringify({ content, replyToSender, replyToPreview }),
+    }),
+
+  sendForumMedia: (groupId: number, formData: FormData) =>
+    apiRequest<{
+      id: number;
+      groupId: number;
+      senderId: number;
+      senderName: string;
+      senderRole: string;
+      senderProfileImage?: string;
+      content: string;
+      mediaType: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'DOCUMENT';
+      mediaFileName?: string;
+      mediaContentType?: string;
+      mediaSize?: number;
+      hasMedia: boolean;
+      replyToSender?: string;
+      replyToPreview?: string;
+      createdAt: string;
+      reactions?: { emoji: string; count: number; reactedByMe: boolean }[];
+    }>(`/forum/groups/${groupId}/media`, {
+      method: 'POST',
+      body: formData,
+    }),
+
+      reactForumMessage: (messageId: number, emoji: string) =>
+    apiRequest<{
+      id: number;
+      groupId: number;
+      senderId: number;
+      senderName: string;
+      senderRole: string;
+      senderProfileImage?: string;
+      content: string;
+      mediaType: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO' | 'DOCUMENT';
+      mediaFileName?: string;
+      mediaContentType?: string;
+      mediaSize?: number;
+      hasMedia: boolean;
+      replyToSender?: string;
+      replyToPreview?: string;
+      reactions?: { emoji: string; count: number; reactedByMe: boolean }[];
+      createdAt: string;
+    }>(`/forum/messages/${messageId}/react`, {
+      method: 'POST',
+      body: JSON.stringify({ emoji }),
+    }),
+
+      editForumMessage: (messageId: number, content: string) =>
+    apiRequest<any>(`/forum/messages/${messageId}`, {
+      method: 'PUT',
       body: JSON.stringify({ content }),
     }),
+
+  deleteForumMessage: (messageId: number) =>
+    apiRequest<any>(`/forum/messages/${messageId}`, {
+      method: 'DELETE',
+    }),
+
+  forumMediaUrl: (messageId: number) => `${API_BASE_URL}/forum/messages/${messageId}/media`,
+
 
   getEcrReportPdfUrl: (ecrId: number) => `${API_BASE_URL}/reports/ecr/${ecrId}/pdf`,
   getQmsSummaryPdfUrl: (plantCode?: string) =>

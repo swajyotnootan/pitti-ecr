@@ -78,9 +78,11 @@ const DISPOSITION_OPTIONS = [
 function resolveNextIncompleteTab(data: EcrDetailBundle): DetailTab {
   const r = data.record;
   if (r.status === 'REJECTED') return 'overview';
-    if (r.status === 'CLOSED') return 'overview';
+  if (r.status === 'CLOSED') return 'overview';
 
-  const step4Done = Boolean(r.leaderEngMgrSignedAt || r.leaderQaMgrSignedAt);
+  const step4Done =
+    (Boolean(r.leaderEngMgrSignedAt) && Boolean(r.leaderQaMgrSignedAt)) ||
+    !['DRAFT', 'FEASIBILITY_REVIEW', 'REJECTED'].includes(r.status);
   const hasAnyApproval = data.approvals.some((a) => a.status === 'APPROVED');
   const pendingReqApprovals = data.approvals.filter(
     (a) => a.requiredFlag && a.status !== 'APPROVED'
@@ -98,7 +100,7 @@ function resolveNextIncompleteTab(data: EcrDetailBundle): DetailTab {
   );
   const step8Done = appItems.length > 0 && doneItems.length === appItems.length;
 
-  if (!step4Done && !hasAnyApproval) return 'overview';
+  if (!step4Done) return 'overview';
   if (!step5Done) return 'approvals';
   if (!step67Done) return 'disposition';
   if (!step8Done) return 'checklist';
@@ -139,9 +141,15 @@ export function EcrDetailScreen({
   const [trainingApplicable, setTrainingApplicable] = useState(true);
   const [trainerName, setTrainerName] = useState('');
 
-  const [signSlot, setSignSlot] = useState<EcrApproval | null>(null);
+    const [signSlot, setSignSlot] = useState<EcrApproval | null>(null);
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
+  const [editChangeDesc, setEditChangeDesc] = useState('');
+  const [editChangeReason, setEditChangeReason] = useState('');
+  const [sec4LeaderModal, setSec4LeaderModal] = useState<'ENG_MGR' | 'QA_MGR' | null>(null);
+  const [sec4ModalComments, setSec4ModalComments] = useState('');
+  const [sec4ModalSig, setSec4ModalSig] = useState('');
+  const [sec4Submitting, setSec4Submitting] = useState(false);
 
   const [empCode, setEmpCode] = useState('');
   const [empName, setEmpName] = useState('');
@@ -189,9 +197,11 @@ export function EcrDetailScreen({
       setCutoffSr(r.cutoffPelPartSrNo || '');
       setCutoffDate(r.cutoffDate || '');
       setWipQty(r.affectedWipQty != null ? String(r.affectedWipQty) : '');
-      setFgQty(r.affectedFgQty != null ? String(r.affectedFgQty) : '');
+           setFgQty(r.affectedFgQty != null ? String(r.affectedFgQty) : '');
       setTrainingApplicable(r.trainingApplicable);
       setTrainerName(r.trainerName || '');
+      setEditChangeDesc(r.changeDescription || '');
+      setEditChangeReason(r.changeReason || '');
     } catch (e: any) {
       showToast(e.message, 'error');
     } finally {
@@ -206,6 +216,16 @@ export function EcrDetailScreen({
   useEffect(() => {
     if (initialTab) setTab(initialTab);
   }, [initialTab, ecrId]);
+
+  useEffect(() => {
+    if (sec4LeaderModal) {
+      setSec4ModalComments('');
+      qmsApi
+        .getMySignature()
+        .then((res) => setSec4ModalSig(res.signatureImage || ''))
+        .catch(() => setSec4ModalSig(''));
+    }
+  }, [sec4LeaderModal]);
 
   if (!bundle) {
     return (
@@ -405,8 +425,103 @@ export function EcrDetailScreen({
     successMessage = 'ECR details saved',
     advanceToNext = false
   ) => {
+        const buildOverviewPayload = (commentsOverride?: string) => ({
+      changeDescription: editChangeDesc.trim() || r.changeDescription,
+      changeReason: editChangeReason,
+      effectProductInField: r.effectProductInField,
+      effectProductInInventory: r.effectProductInInventory,
+      effectFixtureToolsGauges: r.effectFixtureToolsGauges,
+      effectDocumentation: r.effectDocumentation,
+      effectOthers: r.effectOthers,
+      costApplicable: r.costApplicable,
+      costProdRework: r.costProdRework,
+      costProdScrap: r.costProdScrap,
+      costRawMatlScrap: r.costRawMatlScrap,
+      costRevisedTooling: r.costRevisedTooling,
+      costRecertification: r.costRecertification,
+      costOther: r.costOther,
+      engineeringAlertGenerated: engAlertGen,
+      customerApprovalRequired: custApprReq,
+      feasibilityComments: commentsOverride !== undefined ? commentsOverride : feasibilityComments,
+      leaderEngMgrName: r.leaderEngMgrName || undefined,
+      leaderQaMgrName: r.leaderQaMgrName || undefined,
+      materialDisposition: disposition,
+      dispositionOtherText: dispositionOther,
+      cutoffPelPartSrNo: cutoffSr,
+      cutoffDate: cutoffDate || null,
+      affectedWipQty: wipQty ? parseInt(wipQty, 10) : null,
+      affectedFgQty: fgQty ? parseInt(fgQty, 10) : null,
+      trainingApplicable,
+      trainerName,
+    });
+
+    try {
+      await qmsApi.updateEcr(r.id, buildOverviewPayload());
+      showToast(successMessage, 'success');
+      await load(advanceToNext);
+    } catch (e: any) {
+      showToast(e.message, 'error');
+    }
+  };
+
+  const handleSaveAndRouteSec4 = async () => {
     try {
       await qmsApi.updateEcr(r.id, {
+        changeDescription: editChangeDesc.trim() || r.changeDescription,
+        changeReason: editChangeReason,
+        effectProductInField: r.effectProductInField,
+        effectProductInInventory: r.effectProductInInventory,
+        effectFixtureToolsGauges: r.effectFixtureToolsGauges,
+        effectDocumentation: r.effectDocumentation,
+        effectOthers: r.effectOthers,
+        costApplicable: r.costApplicable,
+        costProdRework: r.costProdRework,
+        costProdScrap: r.costProdScrap,
+        costRawMatlScrap: r.costRawMatlScrap,
+        costRevisedTooling: r.costRevisedTooling,
+        costRecertification: r.costRecertification,
+        costOther: r.costOther,
+        engineeringAlertGenerated: engAlertGen,
+        customerApprovalRequired: custApprReq,
+        feasibilityComments,
+        leaderEngMgrName: r.leaderEngMgrName || undefined,
+        leaderQaMgrName: r.leaderQaMgrName || undefined,
+        materialDisposition: disposition,
+        dispositionOtherText: dispositionOther,
+        cutoffPelPartSrNo: cutoffSr,
+        cutoffDate: cutoffDate || null,
+        affectedWipQty: wipQty ? parseInt(wipQty, 10) : null,
+        affectedFgQty: fgQty ? parseInt(fgQty, 10) : null,
+        trainingApplicable,
+        trainerName,
+      });
+      if (sec4Approved && r.status === 'FEASIBILITY_REVIEW') {
+        const today = getLocalTodayIso();
+        await qmsApi.transitionEcr(r.id, {
+          targetStatus: 'PENDING_APPROVAL',
+          actualImplementationDate: today,
+          comments: 'Section 4 feasibility approved & routed for Step 5 approvals',
+        });
+        showToast('Feasibility saved & ECR routed to Step 5 Approvals', 'success');
+        await load(true);
+      } else if (sec4GatePassed) {
+        showToast('Feasibility details saved', 'success');
+        await load(false);
+        setTab('approvals');
+      } else {
+        showToast('Feasibility details saved. Waiting for both Section 4 leader sign-offs.', 'success');
+        await load(false);
+      }
+    } catch (e: any) {
+      showToast(e.message || 'Failed to save & route ECR', 'error');
+    }
+  };
+
+  const handleReviseAndResubmit = async () => {
+    try {
+      await qmsApi.updateEcr(r.id, {
+        changeDescription: editChangeDesc.trim() || r.changeDescription,
+        changeReason: editChangeReason,
         effectProductInField: r.effectProductInField,
         effectProductInInventory: r.effectProductInInventory,
         effectFixtureToolsGauges: r.effectFixtureToolsGauges,
@@ -431,10 +546,91 @@ export function EcrDetailScreen({
         trainingApplicable,
         trainerName,
       });
-      showToast(successMessage, 'success');
-      await load(advanceToNext);
+      await handleTransition('FEASIBILITY_REVIEW', 'Revised and resubmitted');
     } catch (e: any) {
-      showToast(e.message, 'error');
+      showToast(e.message || 'Failed to revise & resubmit', 'error');
+    }
+  };
+
+  const handleSec4LeaderApprove = async () => {
+    if (!sec4LeaderModal) return;
+    setSec4Submitting(true);
+    try {
+      const roleLabel = sec4LeaderModal === 'ENG_MGR' ? 'Eng Mgr' : 'QA Mgr';
+      const note = sec4ModalComments.trim();
+      const nextComments = note
+        ? [feasibilityComments.trim(), `[${roleLabel} Approved]: ${note}`].filter(Boolean).join('\n')
+        : feasibilityComments;
+
+      await qmsApi.updateEcr(r.id, {
+        changeDescription: editChangeDesc.trim() || r.changeDescription,
+        changeReason: editChangeReason,
+        effectProductInField: r.effectProductInField,
+        effectProductInInventory: r.effectProductInInventory,
+        effectFixtureToolsGauges: r.effectFixtureToolsGauges,
+        effectDocumentation: r.effectDocumentation,
+        effectOthers: r.effectOthers,
+        costApplicable: r.costApplicable,
+        costProdRework: r.costProdRework,
+        costProdScrap: r.costProdScrap,
+        costRawMatlScrap: r.costRawMatlScrap,
+        costRevisedTooling: r.costRevisedTooling,
+        costRecertification: r.costRecertification,
+        costOther: r.costOther,
+        engineeringAlertGenerated: engAlertGen,
+        customerApprovalRequired: custApprReq,
+        feasibilityComments: nextComments,
+        leaderEngMgrName: r.leaderEngMgrName || undefined,
+        leaderQaMgrName: r.leaderQaMgrName || undefined,
+        materialDisposition: disposition,
+        dispositionOtherText: dispositionOther,
+        cutoffPelPartSrNo: cutoffSr,
+        cutoffDate: cutoffDate || null,
+        affectedWipQty: wipQty ? parseInt(wipQty, 10) : null,
+        affectedFgQty: fgQty ? parseInt(fgQty, 10) : null,
+        trainingApplicable,
+        trainerName,
+      });
+
+      const updated = await qmsApi.signFeasibilityLeader(r.id, sec4LeaderModal);
+      setSec4LeaderModal(null);
+      const bothDone =
+        !!updated.record.leaderEngMgrSignedAt && !!updated.record.leaderQaMgrSignedAt;
+      showToast(
+        bothDone
+          ? `${roleLabel} approved — Section 4 complete & routed to Step 5 Approvals`
+          : `${roleLabel} approved Section 4. Waiting for second leader sign-off.`,
+        'success'
+      );
+      await load(bothDone);
+    } catch (e: any) {
+      showToast(e.message || 'Section 4 approval failed', 'error');
+    } finally {
+      setSec4Submitting(false);
+    }
+  };
+
+  const handleSec4LeaderReject = async () => {
+    if (!sec4LeaderModal) return;
+    const reason = sec4ModalComments.trim();
+    if (!reason) {
+      showToast('Please enter a rejection reason to send back for revision.', 'error');
+      return;
+    }
+    setSec4Submitting(true);
+    try {
+      await qmsApi.transitionEcr(r.id, {
+        targetStatus: 'REJECTED',
+        actualImplementationDate: getLocalTodayIso(),
+        comments: reason,
+      });
+      setSec4LeaderModal(null);
+      showToast('Section 4 rejected — ECR returned to Originator & notified', 'error');
+      await load(true);
+    } catch (e: any) {
+      showToast(e.message || 'Section 4 rejection failed', 'error');
+    } finally {
+      setSec4Submitting(false);
     }
   };
 
@@ -447,11 +643,17 @@ export function EcrDetailScreen({
         closeDate: targetStatus === 'CLOSED' ? today : undefined,
         comments,
       });
-           showToast(`ECR moved to ${targetStatus}`, 'success');
-      await load();
+               showToast(
+        targetStatus === 'CLOSED'
+          ? `ECR ${r.ecrNumber} closed & verified — returning to ECR Register`
+          : `ECR moved to ${targetStatus}`,
+        'success'
+      );
       if (targetStatus === 'CLOSED') {
-        setPreviewOpen(true);
+        onBack();
+        return;
       }
+      await load();
     } catch (e: any) {
       showToast(e.message, 'error');
     }
@@ -781,13 +983,13 @@ export function EcrDetailScreen({
                     </Pressable>
                   )}
 
-                {r.status === 'REJECTED' && canInitiateEcr && (
+                                {r.status === 'REJECTED' && canInitiateEcr && (
                   <Pressable
-                    onPress={() => handleTransition('FEASIBILITY_REVIEW', 'Revised and resubmitted')}
+                    onPress={handleReviseAndResubmit}
                     className="flex-row items-center gap-1 bg-slate-900 px-3.5 py-2 rounded-lg"
                   >
                     <RotateCcw size={14} color="#FFFFFF" />
-                    <Text className="text-xs font-bold text-white">Revise &amp; Resubmit</Text>
+                    <Text className="text-xs font-bold text-white">Save &amp; Resubmit to Sec 4</Text>
                   </Pressable>
                 )}
 
@@ -796,7 +998,7 @@ export function EcrDetailScreen({
                     <View className="flex-row items-center gap-1.5 bg-amber-50 border border-amber-200 px-3 py-2 rounded-lg">
                       <Lock size={13} color="#B45309" />
                       <Text className="text-amber-800 text-[11px] font-semibold">
-                        Waiting for Sec 4 Eng Mgr &amp; QA Mgr Sign-Off
+                        Waiting for Sec 4 Eng Mgr &amp; QA Mgr Sign-Off ({[r.leaderEngMgrSignedAt, r.leaderQaMgrSignedAt].filter(Boolean).length}/2)
                       </Text>
                     </View>
                   ) : nextStep.target === 'IMPLEMENTATION' && !step5Done ? (
@@ -815,7 +1017,13 @@ export function EcrDetailScreen({
                     </View>
                   ) : canTransition ? (
                     <Pressable
-                      onPress={() => handleTransition(nextStep.target)}
+                      onPress={() => {
+                        if (nextStep.target === 'PENDING_APPROVAL') {
+                          handleSaveAndRouteSec4();
+                        } else {
+                          handleTransition(nextStep.target);
+                        }
+                      }}
                       className="bg-blue-600 hover:bg-blue-700 px-3.5 py-2 rounded-lg shadow-sm"
                     >
                       <Text className="text-xs font-bold text-white">{nextStep.label}</Text>
@@ -867,7 +1075,7 @@ export function EcrDetailScreen({
             )}
 
             {r.retrospectiveWarning && (
-              <View className="bg-amber-50 border border-amber-200 rounded-xl p-3 flex-row items-center gap-2">
+              <View className="flex-row items-center gap-2 p-3 border bg-amber-50 border-amber-200 rounded-xl">
                 <AlertTriangle size={15} color="#D97706" />
                 <Text className="flex-1 text-xs text-amber-900">
                   Retrospective Notice (I1): Target Date ({r.targetImplementationDate}) precedes Issue Date ({r.issueDate}).
@@ -876,7 +1084,7 @@ export function EcrDetailScreen({
             )}
 
                        {r.status === 'CLOSED' && (
-              <View className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 flex-row flex-wrap items-center justify-between gap-2">
+              <View className="flex-row flex-wrap items-center justify-between gap-2 p-3 border bg-emerald-50 border-emerald-200 rounded-xl">
                 <View className="flex-row items-center flex-1 gap-2 min-w-[240px]">
                   <Lock size={15} color="#059669" />
                   <Text className="flex-1 text-xs text-emerald-900">
@@ -1008,7 +1216,7 @@ export function EcrDetailScreen({
                   </View>
                 </View>
               </View>
-              <View className="p-5 gap-4">
+              <View className="gap-4 p-5">
                 {bundle.changeTypeNames.length > 0 && (
                   <View className="flex-row flex-wrap gap-2">
                     {bundle.changeTypeNames.map((name) => (
@@ -1048,11 +1256,11 @@ export function EcrDetailScreen({
                     <Text className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                       Original Request ({r.originalLanguage})
                     </Text>
-                    <Text className="text-xs text-slate-700 mt-1">{r.originalDescription}</Text>
+                    <Text className="mt-1 text-xs text-slate-700">{r.originalDescription}</Text>
                   </View>
                 ) : null}
 
-                <View className="p-4 border border-slate-200 border-l-4 border-l-blue-600 rounded-xl bg-white">
+                <View className="p-4 bg-white border border-l-4 border-slate-200 border-l-blue-600 rounded-xl">
                   <Text className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
                     Description of Change &amp; Explanation
                   </Text>
@@ -1157,7 +1365,7 @@ export function EcrDetailScreen({
                 </View>
 
                 <View>
-                  <Text className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">
+                  <Text className="mb-2 text-xs font-bold tracking-wider uppercase text-slate-500">
                     ECR Leader Sign-Offs
                   </Text>
                   <View className="flex-row flex-wrap gap-3">
@@ -1199,22 +1407,18 @@ export function EcrDetailScreen({
                         )}
                       </View>
 
-                      {!readOnly &&
+                                           {!readOnly &&
+                        r.status === 'FEASIBILITY_REVIEW' &&
                         !r.leaderEngMgrSignedAt &&
                         (user?.role === 'ENGINEERING_MGR' || user?.role === 'ADMIN') && (
                           <Pressable
-                            onPress={() =>
-                              qmsApi
-                                .signFeasibilityLeader(r.id, 'ENG_MGR')
-                                .then((next) => {
-                                  setBundle(next);
-                                  showToast('Eng Mgr signed Section 4', 'success');
-                                })
-                                .catch((e: any) => showToast(e.message || 'Sign failed', 'error'))
-                            }
-                            className="mt-3 self-start bg-blue-600 px-3.5 py-1.5 rounded-lg"
+                            onPress={() => setSec4LeaderModal('ENG_MGR')}
+                            className="mt-3 self-start flex-row items-center gap-1.5 bg-blue-600 hover:bg-blue-700 px-3.5 py-1.5 rounded-lg"
                           >
-                            <Text className="text-white text-[11px] font-bold">Sign as Eng Mgr</Text>
+                            <ShieldCheck size={13} color="#FFFFFF" />
+                            <Text className="text-white text-[11px] font-bold">
+                              Review • Approve / Reject
+                            </Text>
                           </Pressable>
                         )}
                     </View>
@@ -1258,21 +1462,17 @@ export function EcrDetailScreen({
                       </View>
 
                       {!readOnly &&
+                        r.status === 'FEASIBILITY_REVIEW' &&
                         !r.leaderQaMgrSignedAt &&
                         (user?.role === 'HOD_QA' || user?.role === 'QUALITY' || user?.role === 'ADMIN') && (
                           <Pressable
-                            onPress={() =>
-                              qmsApi
-                                .signFeasibilityLeader(r.id, 'QA_MGR')
-                                .then((next) => {
-                                  setBundle(next);
-                                  showToast('QA Mgr signed Section 4', 'success');
-                                })
-                                .catch((e: any) => showToast(e.message || 'Sign failed', 'error'))
-                            }
-                            className="mt-3 self-start bg-blue-600 px-3.5 py-1.5 rounded-lg"
+                            onPress={() => setSec4LeaderModal('QA_MGR')}
+                            className="mt-3 self-start flex-row items-center gap-1.5 bg-blue-600 hover:bg-blue-700 px-3.5 py-1.5 rounded-lg"
                           >
-                            <Text className="text-white text-[11px] font-bold">Sign as QA Mgr</Text>
+                            <ShieldCheck size={13} color="#FFFFFF" />
+                            <Text className="text-white text-[11px] font-bold">
+                              Review • Approve / Reject
+                            </Text>
                           </Pressable>
                         )}
                     </View>
@@ -1297,40 +1497,65 @@ export function EcrDetailScreen({
                 <View className="flex-row flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100">
                   {!readOnly ? (
                     <Pressable
-                      onPress={() => saveOverviewChanges('Feasibility details saved')}
+                      onPress={handleSaveAndRouteSec4}
                       className="flex-row items-center gap-1.5 bg-slate-900 px-4 py-2.5 rounded-lg"
                     >
                       <Save size={14} color="#FFFFFF" />
-                      <Text className="text-xs font-bold text-white">Save Feasibility</Text>
+                      <Text className="text-xs font-bold text-white">
+                        {sec4Approved && r.status === 'FEASIBILITY_REVIEW'
+                          ? 'Save Feasibility & Route for Approvals'
+                          : 'Save Feasibility'}
+                      </Text>
                     </Pressable>
                   ) : (
                     <View />
                   )}
-                  <Pressable
-                    onPress={() => {
-                      if (!sec4GatePassed) {
-                        showToast(
-                          'Eng Mgr & QA Mgr must approve Section 4 before moving to Step 5',
-                          'error'
-                        );
-                        return;
-                      }
-                      setTab('approvals');
-                    }}
-                    className={`flex-row items-center gap-1.5 px-4 py-2.5 rounded-lg ${
-                      sec4GatePassed ? 'bg-blue-600' : 'bg-slate-200'
-                    }`}
-                  >
-                    {!sec4GatePassed && <Lock size={13} color="#475569" />}
-                    <Text
-                      className={`text-xs font-bold ${
-                        sec4GatePassed ? 'text-white' : 'text-slate-600'
+
+                  {r.status === 'REJECTED' && canInitiateEcr ? (
+                    <Pressable
+                      onPress={handleReviseAndResubmit}
+                      className="flex-row items-center gap-1.5 px-4 py-2.5 rounded-lg bg-blue-600"
+                    >
+                      <RotateCcw size={14} color="#FFFFFF" />
+                      <Text className="text-xs font-bold text-white">
+                        Save Revision &amp; Resubmit to Sec 4
+                      </Text>
+                    </Pressable>
+                  ) : (
+                    <Pressable
+                      onPress={() => {
+                        if (!sec4GatePassed) {
+                          showToast(
+                            'Eng Mgr & QA Mgr must both approve Section 4 before moving to Step 5',
+                            'error'
+                          );
+                          return;
+                        }
+                        if (r.status === 'FEASIBILITY_REVIEW') {
+                          handleSaveAndRouteSec4();
+                          return;
+                        }
+                        setTab('approvals');
+                      }}
+                      className={`flex-row items-center gap-1.5 px-4 py-2.5 rounded-lg ${
+                        sec4GatePassed ? 'bg-blue-600' : 'bg-slate-200'
                       }`}
                     >
-                      {sec4GatePassed ? 'Next: 5. Approvals' : 'Pending Sec 4 Approvals'}
-                    </Text>
-                    {sec4GatePassed && <ArrowRight size={14} color="#FFFFFF" />}
-                  </Pressable>
+                      {!sec4GatePassed && <Lock size={13} color="#475569" />}
+                      <Text
+                        className={`text-xs font-bold ${
+                          sec4GatePassed ? 'text-white' : 'text-slate-600'
+                        }`}
+                      >
+                        {r.status === 'FEASIBILITY_REVIEW' && sec4Approved
+                          ? 'Route to 5. Approvals'
+                          : sec4GatePassed
+                          ? 'Next: 5. Approvals'
+                          : `Pending Sec 4 Approvals (${[r.leaderEngMgrSignedAt, r.leaderQaMgrSignedAt].filter(Boolean).length}/2)`}
+                      </Text>
+                      {sec4GatePassed && <ArrowRight size={14} color="#FFFFFF" />}
+                    </Pressable>
+                  )}
                 </View>
               </View>
             </View>
@@ -1465,7 +1690,7 @@ export function EcrDetailScreen({
                 bundle.auditLogs.map((log) => (
                   <View
                     key={log.id}
-                    className="p-3 rounded-xl bg-slate-50 border border-slate-200"
+                    className="p-3 border rounded-xl bg-slate-50 border-slate-200"
                   >
                     <Text className="text-xs font-bold text-slate-800">
                       {log.actionType} — {log.actorName} ({log.actorRole})
@@ -1747,7 +1972,7 @@ export function EcrDetailScreen({
                 />
               </View>
 
-              <View className="p-5 gap-4">
+              <View className="gap-4 p-5">
                 {/* Trainer & Form Upload Bar */}
                 <View className="flex-row flex-wrap items-center gap-2.5">
                   <TextInput
@@ -1899,11 +2124,11 @@ export function EcrDetailScreen({
                   </View>
 
                   {bundle.trainingSignoffs.length === 0 ? (
-                    <Text className="py-6 text-xs text-center text-slate-400 bg-white">
+                    <Text className="py-6 text-xs text-center bg-white text-slate-400">
                       No training sign-off records added yet.
                     </Text>
                   ) : (
-                    <View className="divide-y divide-slate-100 bg-white">
+                    <View className="bg-white divide-y divide-slate-100">
                       {bundle.trainingSignoffs.map((t) => {
                         const matchedUser = findUserByCodeOrName(t.employeeCode, t.employeeName);
                         const sigUri = t.signatureImage || matchedUser?.signatureImage;
@@ -1925,7 +2150,7 @@ export function EcrDetailScreen({
                             <Text className="flex-1 min-w-[140px] text-xs font-bold text-slate-900 pr-2">
                               {t.employeeName}
                             </Text>
-                            <Text className="w-28 text-xs text-center text-slate-600">
+                            <Text className="text-xs text-center w-28 text-slate-600">
                               {t.signedFlag ? t.trainingDate : 'Pending'}
                             </Text>
                             <View className="items-center justify-center w-32 h-9">
@@ -2145,7 +2370,7 @@ export function EcrDetailScreen({
                             Emp #{u.employeeCode || u.username} • {roles.join(', ')}
                           </Text>
                         </View>
-                        <View className="px-2 py-1 rounded bg-slate-100 border border-slate-200">
+                        <View className="px-2 py-1 border rounded bg-slate-100 border-slate-200">
                           <Text className="text-[10px] font-semibold text-slate-600">
                             {recorded ? 'Locked' : u.signatureImage ? 'Sig Ready' : 'No Sig'}
                           </Text>
@@ -2195,7 +2420,7 @@ export function EcrDetailScreen({
                             Emp #{u.employeeCode || u.username} • {u.role} • {u.department}
                           </Text>
                         </View>
-                        <View className="px-2 py-1 rounded bg-slate-100 border border-slate-200">
+                        <View className="px-2 py-1 border rounded bg-slate-100 border-slate-200">
                           <Text className="text-[10px] font-semibold text-slate-600">
                             {recorded ? 'Locked' : u.signatureImage ? 'Sig Ready' : 'No Sig'}
                           </Text>
@@ -2266,6 +2491,108 @@ export function EcrDetailScreen({
               </View>
             </View>
                   </View>
+        </View>
+      </Modal>
+      {/* Section 4 Leader Approve / Reject Pop-up Modal */}
+      <Modal
+        visible={!!sec4LeaderModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => !sec4Submitting && setSec4LeaderModal(null)}
+      >
+        <View className="items-center justify-center flex-1 p-4 bg-black/60">
+          <View className="w-full max-w-md overflow-hidden bg-white border shadow-2xl rounded-2xl border-slate-200">
+            <View className="flex-row items-center justify-between px-5 py-3.5 bg-slate-900">
+              <View className="flex-row items-center gap-2.5">
+                <View className="items-center justify-center w-8 h-8 rounded-lg bg-sky-500/20">
+                  <ShieldCheck size={17} color="#38BDF8" />
+                </View>
+                <View>
+                  <Text className="text-sm font-bold text-white">
+                    Section 4 Feasibility Decision
+                  </Text>
+                  <Text className="text-[11px] text-slate-300">
+                    ECR {r.ecrNumber} •{' '}
+                    {sec4LeaderModal === 'ENG_MGR'
+                      ? `Engineering Manager (${engLeaderDisplayName})`
+                      : `Quality Manager (${qaLeaderDisplayName})`}
+                  </Text>
+                </View>
+              </View>
+              <Pressable
+                disabled={sec4Submitting}
+                onPress={() => setSec4LeaderModal(null)}
+                className="p-1.5 rounded-lg bg-slate-800"
+              >
+                <X size={15} color="#CBD5E1" />
+              </Pressable>
+            </View>
+
+            <View className="gap-3.5 p-5">
+              <View className="items-center justify-center p-3 border bg-slate-50 border-slate-200 rounded-xl">
+                {sec4ModalSig ? (
+                  <View className="items-center">
+                    <Text className="text-[10px] font-bold uppercase tracking-wider text-blue-600 mb-1">
+                      Fetched Profile Signature
+                    </Text>
+                    <Image
+                      source={{ uri: sec4ModalSig }}
+                      style={{ width: 200, height: 52, resizeMode: 'contain' }}
+                    />
+                  </View>
+                ) : (
+                  <Text className="text-[11px] text-slate-400">
+                    No saved signature found (signed electronically by {user?.fullName})
+                  </Text>
+                )}
+              </View>
+
+              <View>
+                <Text className="text-xs font-semibold text-slate-700 mb-1.5">
+                  Review Remarks / Rejection Reason
+                </Text>
+                <TextInput
+                  value={sec4ModalComments}
+                  onChangeText={setSec4ModalComments}
+                  multiline
+                  placeholder="Optional remarks to approve, or mandatory reason to reject & return..."
+                  placeholderTextColor="#94A3B8"
+                  className="border border-slate-300 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 bg-white min-h-[82px]"
+                />
+              </View>
+
+            
+
+              <View className="flex-row gap-2.5 pt-1">
+                <Pressable
+                  disabled={sec4Submitting}
+                  onPress={handleSec4LeaderReject}
+                  className={`flex-1 py-2.5 rounded-xl border items-center ${
+                    sec4ModalComments.trim()
+                      ? 'bg-red-50 border-red-300'
+                      : 'bg-slate-50 border-slate-200'
+                  }`}
+                >
+                  <Text
+                    className={`text-xs font-bold ${
+                      sec4ModalComments.trim() ? 'text-red-700' : 'text-slate-400'
+                    }`}
+                  >
+                    {sec4Submitting ? 'Sending...' : 'Reject & Return'}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  disabled={sec4Submitting}
+                  onPress={handleSec4LeaderApprove}
+                  className="items-center flex-1 py-2.5 bg-blue-600 rounded-xl"
+                >
+                  <Text className="text-xs font-bold text-white">
+                    {sec4Submitting ? 'Signing...' : 'Approve & Sign'}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
         </View>
       </Modal>
 
