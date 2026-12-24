@@ -1201,22 +1201,38 @@ export function EcrFormPreviewModal({
                       <View key={c.id} className="gap-3">
                         <View className="flex-row items-stretch border border-slate-300 rounded-xl overflow-hidden">
                           <View
-                            style={{ width: '18%', backgroundColor: '#EFF6FF' }}
+                            style={{ width: '14%', backgroundColor: '#EFF6FF' }}
                             className="px-3 py-2 border-r border-slate-200"
                           >
                             <Text className="text-[11px] font-bold text-slate-700">Drawing No.</Text>
                           </View>
-                          <View style={{ width: '32%' }} className="px-3 py-2 border-r border-slate-200">
+                          <View style={{ width: '21%' }} className="px-3 py-2 border-r border-slate-200">
                             <Text className="text-[11px] font-bold text-slate-900">{c.drawingNumber}</Text>
                           </View>
                           <View
-                            style={{ width: '17%', backgroundColor: '#EFF6FF' }}
+                            style={{ width: '14%', backgroundColor: '#EFF6FF' }}
                             className="px-3 py-2 border-r border-slate-200"
                           >
                             <Text className="text-[11px] font-bold text-slate-700">Part Name</Text>
                           </View>
-                          <View style={{ width: '33%' }} className="px-3 py-2">
+                          <View style={{ width: '26%' }} className="px-3 py-2 border-r border-slate-200">
                             <Text className="text-[11px] font-bold text-slate-900">{c.partName}</Text>
+                          </View>
+                          <View
+                            style={{ width: '25%', backgroundColor: c.validationStatus === 'ENGINEERING_VALIDATED' ? '#ECFDF5' : '#FFFBEB' }}
+                            className="px-3 py-2 justify-center"
+                          >
+                            <Text
+                              className={`text-[10px] font-bold ${
+                                c.validationStatus === 'ENGINEERING_VALIDATED'
+                                  ? 'text-emerald-700'
+                                  : 'text-amber-700'
+                              }`}
+                            >
+                              {c.validationStatus === 'ENGINEERING_VALIDATED'
+                                ? `Validated${c.validatedBy ? `: ${c.validatedBy}` : ''}`
+                                : 'Pending Eng. Validation'}
+                            </Text>
                           </View>
                         </View>
 

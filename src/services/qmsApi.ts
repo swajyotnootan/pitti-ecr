@@ -427,11 +427,38 @@ export const qmsApi = {
       oldRevisionImageUrl?: string;
       newRevisionImageUrl?: string;
       combinedComparisonImageUrl?: string;
+      annotationsJson?: string;
     }
   ) =>
     apiRequest<DrawingComparison>(`/ecrs/${ecrId}/comparisons`, {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+  updateComparison: (
+    ecrId: number,
+    comparisonId: number,
+    payload: {
+      highlightSummary?: string;
+      oldCalloutNotes?: string;
+      newCalloutNotes?: string;
+      oldRevisionImageUrl?: string;
+      newRevisionImageUrl?: string;
+      combinedComparisonImageUrl?: string;
+      annotationsJson?: string;
+    }
+  ) =>
+    apiRequest<DrawingComparison>(`/ecrs/${ecrId}/comparisons/${comparisonId}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  validateComparison: (
+    ecrId: number,
+    comparisonId: number,
+    payload?: { highlightSummary?: string; newCalloutNotes?: string }
+  ) =>
+    apiRequest<DrawingComparison>(`/ecrs/${ecrId}/comparisons/${comparisonId}/validate`, {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
     }),
   uploadAttachment: (ecrId: number, category: string, formData: FormData) =>
     apiRequest<EcrAttachment>(`/ecrs/${ecrId}/attachments?category=${encodeURIComponent(category)}`, {
