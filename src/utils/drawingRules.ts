@@ -1,6 +1,7 @@
 // Rule-based drawing reader and SVG generator. No AI, no external calls.
 // A value that is not in the text stays null so the user has to enter it.
-export type Feature =
+export type Feature = Shape & { changed?: boolean };
+type Shape =
   | { type: 'rect'; label: string; width: number | null; height: number | null }
   | { type: 'circle'; label: string; diameter: number | null }
   | { type: 'holes'; label: string; count: number | null; holeDiameter: number | null; boltCircle: number | null; startAngle: number; stepAngle: number | null }
@@ -52,12 +53,14 @@ export function renderSvg(features: Feature[]): string {
   const max = Math.max(10, ...ready.map((f) => (f.type === 'circle' ? f.diameter! : f.type === 'rect' ? Math.max(f.width!, f.height!) : f.boltCircle!)));
   const s = 360 / max;
   const circle = (x: number, y: number, r: number, dash = '') =>
-    `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="#17262b" ${dash}/>`;
+    `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="${col}" stroke-width="${col === '#e07800' ? 3 : 1}" ${dash}/>`;
   let body = '';
+  let col = '#17262b';
   for (const f of ready) {
+    col = f.changed ? '#e07800' : '#17262b';
     if (f.type === 'circle') { body += circle(250, 240, (f.diameter! * s) / 2); continue; }
     if (f.type === 'rect') {
-      body += `<rect x="${250 - (f.width! * s) / 2}" y="${240 - (f.height! * s) / 2}" width="${f.width! * s}" height="${f.height! * s}" fill="none" stroke="#17262b"/>`;
+      body += `<rect x="${250 - (f.width! * s) / 2}" y="${240 - (f.height! * s) / 2}" width="${f.width! * s}" height="${f.height! * s}" fill="none" stroke="${col}" stroke-width="${col === '#e07800' ? 3 : 1}"/>`;
       continue;
     }
     const R = (f.boltCircle! * s) / 2;

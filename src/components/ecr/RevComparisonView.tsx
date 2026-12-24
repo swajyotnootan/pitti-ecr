@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import { SchematicBuilder } from '@/components/ecr/SchematicBuilder';
+import { DrawingImage } from '@/components/ecr/DrawingImage';
+import React, { useEffect, useState } from 'react';
 import { Image, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { ArrowLeftRight, Image as ImageIcon, Plus, Ruler, ZoomIn, ZoomOut, RotateCcw } from 'lucide-react-native';
@@ -25,8 +27,38 @@ export function RevComparisonView({
 }: RevComparisonViewProps) {
   const { showToast } = useToast();
   const [showAdd, setShowAdd] = useState(false);
-  const [oldRevision, setOldRevision] = useState('Revision - 3');
-  const [newRevision, setNewRevision] = useState('Revision - 5');
+  const [diagram, setDiagram] = useState<{ dimensionsJson: string; svg: string } | null>(null);
+
+  const saveDiagram = async () => {
+    if (!diagram) return;
+    try {
+      await qmsApi.generateSchematic(ecrId, diagram);
+      showToast('Saved as the new side of the comparison', 'success');
+      onRefresh();
+    } catch (e: any) {
+      showToast(e.message, 'error');
+    }
+  };
+  const [vault, setVault] = useState<any>(null);
+  const [vaultNote, setVaultNote] = useState('Looking in the Drawing Vault…');
+
+  useEffect(() => {
+    const number = (drawingNumber || '').trim();
+    setVault(null);
+    if (!number) {
+      setVaultNote('This ECR has no drawing number, so nothing can be matched in the vault.');
+      return;
+    }
+    qmsApi.listDrawings(number)
+      .then((list) => {
+        const found = list.find((d) => d.status === 'ACTIVE' && d.drawingNumber.trim().toLowerCase() === number.toLowerCase());
+        setVault(found || null);
+        setVaultNote(found ? '' : `No ACTIVE drawing numbered "${number}" in the Drawing Vault.`);
+      })
+      .catch((e) => setVaultNote(`Could not read the vault: ${e.message}`));
+  }, [drawingNumber]);
+  const [oldRevision, setOldRevision] = useState('REV-03');
+  const [newRevision, setNewRevision] = useState('REV-05');
   const [highlightSummary, setHighlightSummary] = useState('');
   const [oldNotes, setOldNotes] = useState('');
   const [newNotes, setNewNotes] = useState('');
@@ -141,6 +173,28 @@ export function RevComparisonView({
         )}
       </View>
 
+      <View className="bg-white rounded-2xl border border-slate-200 p-4 gap-2">
+        <Text className="text-xs font-bold text-slate-900">
+          {vault ? `Current vault drawing: ${vault.drawingNumber} (${vault.revisionNo})` : 'Current vault drawing'}
+        </Text>
+        {vault ? (
+          <DrawingImage url={qmsApi.drawingFileUrl(vault.id)} style={{ width: '100%', height: 260 }} />
+        ) : (
+          <Text className="text-xs text-amber-800">{vaultNote}</Text>
+        )}
+      </View>
+
+      {!readOnly && (
+        <View className="bg-white rounded-2xl border border-slate-200 p-4 gap-2">
+          <SchematicBuilder onReady={setDiagram} />
+          {diagram && (
+            <Pressable onPress={saveDiagram} className="self-end bg-blue-600 px-4 py-2 rounded-xl">
+              <Text className="text-white text-xs font-bold">Save as new diagram</Text>
+            </Pressable>
+          )}
+        </View>
+      )}
+
       {showAdd && (
         <View className="bg-white rounded-2xl border border-slate-200 p-4 gap-3">
           <View className="flex-row gap-3">
@@ -237,11 +291,7 @@ export function RevComparisonView({
             </View>
             {combinedImageUrl ? (
               <View className="bg-slate-50 border border-slate-200 rounded-xl p-2 mt-1">
-                <Image
-                  source={{ uri: combinedImageUrl }}
-                  style={{ width: '100%', height: 180 }}
-                  resizeMode="contain"
-                />
+                <DrawingImage url={combinedImageUrl} style={{ width: '100%', height: 180 }} />
               </View>
             ) : null}
           </View>
@@ -339,11 +389,7 @@ export function RevComparisonView({
                   <Text className="text-[10px] font-bold text-slate-500 uppercase mb-1">
                     Rev-to-Rev Comparison Sheet ({zoom}x)
                   </Text>
-                  <Image
-                    source={{ uri: cmp.combinedComparisonImageUrl }}
-                    style={{ width: 520 * zoom, height: 260 * zoom }}
-                    resizeMode="contain"
-                  />
+                  <DrawingImage url={cmp.combinedComparisonImageUrl} style={{ width: 520 * zoom, height: 260 * zoom }} />
                 </Pressable>
               </ScrollView>
             ) : (
@@ -354,11 +400,7 @@ export function RevComparisonView({
                       <Text className="text-[10px] font-bold text-slate-500 mb-1">
                         {cmp.oldRevision}
                       </Text>
-                      <Image
-                        source={{ uri: cmp.oldRevisionImageUrl }}
-                        style={{ width: '100%', height: 180 }}
-                        resizeMode="contain"
-                      />
+                      <DrawingImage url={cmp.oldRevisionImageUrl} style={{ width: '100%', height: 180 }} />
                     </View>
                   )}
                   {cmp.newRevisionImageUrl && (
@@ -366,11 +408,7 @@ export function RevComparisonView({
                       <Text className="text-[10px] font-bold text-amber-800 mb-1">
                         {cmp.newRevision} (Highlighted)
                       </Text>
-                      <Image
-                        source={{ uri: cmp.newRevisionImageUrl }}
-                        style={{ width: '100%', height: 180 }}
-                        resizeMode="contain"
-                      />
+                      <DrawingImage url={cmp.newRevisionImageUrl} style={{ width: '100%', height: 180 }} />
                     </View>
                   )}
                 </View>

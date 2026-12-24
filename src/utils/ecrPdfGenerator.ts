@@ -1,4 +1,7 @@
+import { drawingImage } from '@/utils/drawingImage';
 import * as Print from 'expo-print';
+import { Platform } from 'react-native';
+import { qmsApi } from '@/services/qmsApi';
 import { EcrDetailBundle } from '@/types/qms';
 
 function esc(val?: string | number | null): string {
@@ -12,6 +15,25 @@ function esc(val?: string | number | null): string {
 
 function tick(val?: boolean): string {
   return val ? '☑' : '☐';
+}
+
+function figure(src: string, savedUrl?: string): string {
+  if (src) return `<img class="drg" src="${esc(src)}" />`;
+  return savedUrl ? '<p class="miss">Image could not be loaded.</p>' : '';
+}
+
+// expo-print ignores the html on web, so print it from a hidden frame instead.
+function printOnWeb(html: string): void {
+  const frame = document.createElement('iframe');
+  frame.style.cssText = 'position:fixed;width:0;height:0;border:0';
+  frame.onload = () => {
+    const win = frame.contentWindow!;
+    win.onafterprint = () => frame.remove();
+    win.focus();
+    win.print();
+  };
+  frame.srcdoc = html;
+  document.body.appendChild(frame);
 }
 
 export async function generateEcrPdf(bundle: EcrDetailBundle): Promise<void> {
@@ -81,28 +103,50 @@ export async function generateEcrPdf(bundle: EcrDetailBundle): Promise<void> {
           .join('')
       : `<tr><td colspan="6" style="text-align:center;color:#64748b;">No training rows recorded (${r.trainingApplicable ? 'Training Applicable' : 'Training N.A.'})</td></tr>`;
 
+  const images = await Promise.all(
+    bundle.comparisons.map((c) =>
+      Promise.all([c.oldRevisionImageUrl, c.newRevisionImageUrl, c.combinedComparisonImageUrl].map(drawingImage))
+    )
+  );
+
   const comparisonHtml =
     bundle.comparisons.length > 0
       ? bundle.comparisons
           .map(
-            (c) => `
+            (c, i) => `
         <div class="cmp-card">
           <div class="cmp-title">${esc(c.drawingNumber)} — ${esc(c.partName)}</div>
           <div class="cmp-grid">
             <div class="cmp-box">
               <div class="rev-pill">${esc(c.oldRevision)}</div>
+              ${figure(images[i][0], c.oldRevisionImageUrl)}
               <p>${esc(c.oldCalloutNotes || 'Baseline drawing')}</p>
             </div>
             <div class="cmp-box cmp-new">
               <div class="rev-pill rev-new">${esc(c.newRevision)} (Highlighted)</div>
+              ${figure(images[i][1], c.newRevisionImageUrl)}
               <p>${esc(c.newCalloutNotes || c.highlightSummary)}</p>
             </div>
           </div>
+          ${figure(images[i][2], c.combinedComparisonImageUrl)}
           <div class="cmp-summary"><strong>Change Summary:</strong> ${esc(c.highlightSummary)}</div>
         </div>`
           )
           .join('')
       : `<p style="color:#64748b;">No Rev-to-Rev comparison notes recorded for this ECR.</p>`;
+
+  // Drawings attached or generated on this ECR. PDF and DXF files cannot be embedded here.
+  const drawingsHtml = (
+    await Promise.all(
+      (bundle.drawings || []).map(async (d) => {
+        const uri = /\.(png|jpe?g|svg|pdf|dxf)$/i.test(d.fileName) ? await drawingImage(qmsApi.drawingFileUrl(d.id)) : '';
+        const note = /\.svg$/i.test(d.fileName) ? ' (illustrative, not a manufacturing drawing)' : '';
+        return `<div class="cmp-card"><div class="cmp-title">${esc(d.revisionNo)} ${esc(d.status)}: ${esc(d.fileName)}${note}</div>${
+          uri ? `<img class="drg" src="${esc(uri)}" />` : '<p class="miss">Not shown here. Open it from the ECR.</p>'
+        }</div>`;
+      })
+    )
+  ).join('');
 
   const auditHtml =
     bundle.auditLogs.length > 0
@@ -156,6 +200,9 @@ export async function generateEcrPdf(bundle: EcrDetailBundle): Promise<void> {
     .rev-new { background: #fbbf24; }
     .cmp-summary { margin-top: 6px; background: #0f172a; color: #fff; padding: 6px 8px; }
     .footer { margin-top: 8px; font-size: 8.5px; color: #64748b; display: flex; justify-content: space-between; }
+    .drg { display: block; width: 100%; max-height: 260px; object-fit: contain; background: #fff; margin: 6px 0; }
+    .cmp-card { page-break-inside: avoid; }
+    .miss { color: #92400e; }
   </style>
 </head>
 <body>
@@ -310,6 +357,7 @@ export async function generateEcrPdf(bundle: EcrDetailBundle): Promise<void> {
       <div class="meta">Pitti Engineering Limited<br/>ECR ${esc(r.ecrNumber)}</div>
     </div>
     ${comparisonHtml}
+    ${drawingsHtml}
     <h4 style="margin:12px 0 4px;">Who Did What — Digital Signature & Workflow Log</h4>
     <table>
       <tr><th>Timestamp</th><th>Action</th><th>Actor & Role</th><th>Notes</th><th>Signature Hash</th></tr>
@@ -321,5 +369,6 @@ export async function generateEcrPdf(bundle: EcrDetailBundle): Promise<void> {
 </html>
   `;
 
-  await Print.printAsync({ html });
+  if (Platform.OS === 'web') printOnWeb(html);
+  else await Print.printAsync({ html });
 }

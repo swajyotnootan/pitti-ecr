@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Image, Modal, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { Check, FileDown, FileText, Lock, ShieldCheck, X } from 'lucide-react-native';
 import { EcrDetailBundle, UserSummary } from '@/types/qms';
+import { DrawingImage } from '@/components/ecr/DrawingImage';
 
 const QMS_LOGO = require('../../../assets/QsutraQMSAppLogo.png');
 
@@ -1241,14 +1242,13 @@ export function EcrFormPreviewModal({
                               className="p-3 border-r border-slate-200 min-h-[140px] gap-2"
                             >
                               {c.oldRevisionImageUrl ? (
-                                <View className="bg-white border border-slate-200 rounded-lg p-1.5">
-                                  <Image
-                                    source={{ uri: c.oldRevisionImageUrl }}
-                                    style={{ width: '100%', height: 160 }}
-                                    resizeMode="contain"
-                                  />
-                                </View>
-                              ) : null}
+  <View className="bg-white border border-slate-200 rounded-lg p-1.5">
+    <DrawingImage
+      url={c.oldRevisionImageUrl}
+      style={{ width: '100%', height: 160 }}
+    />
+  </View>
+) : null}
                               <Text className="text-[11px] text-slate-700 leading-4">
                                 {c.oldCalloutNotes || 'Baseline drawing state'}
                               </Text>
@@ -1258,14 +1258,13 @@ export function EcrFormPreviewModal({
                               className="p-3 min-h-[140px] gap-2"
                             >
                               {c.newRevisionImageUrl ? (
-                                <View className="bg-white border border-amber-200 rounded-lg p-1.5">
-                                  <Image
-                                    source={{ uri: c.newRevisionImageUrl }}
-                                    style={{ width: '100%', height: 160 }}
-                                    resizeMode="contain"
-                                  />
-                                </View>
-                              ) : null}
+  <View className="bg-white border border-amber-200 rounded-lg p-1.5">
+    <DrawingImage
+      url={c.newRevisionImageUrl}
+      style={{ width: '100%', height: 160 }}
+    />
+  </View>
+) : null}
                               <Text className="text-[11px] font-medium text-slate-900 leading-4">
                                 {c.newCalloutNotes || c.highlightSummary}
                               </Text>
@@ -1274,17 +1273,17 @@ export function EcrFormPreviewModal({
                         </View>
 
                         {c.combinedComparisonImageUrl ? (
-                          <View className="border border-slate-300 rounded-xl p-2.5 bg-white">
-                            <Text className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
-                              Combined Revision Comparison Sheet
-                            </Text>
-                            <Image
-                              source={{ uri: c.combinedComparisonImageUrl }}
-                              style={{ width: '100%', height: 200 }}
-                              resizeMode="contain"
-                            />
-                          </View>
-                        ) : null}
+  <View className="border border-slate-300 rounded-xl p-2.5 bg-white">
+    <Text className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">
+      Combined Revision Comparison Sheet
+    </Text>
+
+    <DrawingImage
+      url={c.combinedComparisonImageUrl}
+      style={{ width: '100%', height: 200 }}
+    />
+  </View>
+) : null}
 
                         <View
                           style={{ backgroundColor: '#F8FAFC' }}

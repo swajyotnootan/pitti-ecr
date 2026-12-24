@@ -3,7 +3,7 @@ import { Platform, Pressable, RefreshControl, ScrollView, Switch, Text, TextInpu
 import { Bell, FolderLock, Plus, Search } from 'lucide-react-native';
 import { ControlledDrawing, EngineeringAlertLog } from '@/types/qms';
 import * as DocumentPicker from 'expo-document-picker';
-import { openDrawing } from '@/utils/openDrawing';
+import { fetchDrawing, openDrawing } from '@/utils/openDrawing';
 import { qmsApi } from '@/services/qmsApi';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -24,6 +24,7 @@ export function DrawingsVaultScreen() {
   const [revNo, setRevNo] = useState('REV-06');
   const [file, setFile] = useState<any>(null);
   const [summary, setSummary] = useState('');
+  const [ecrId, setEcrId] = useState<number | undefined>(undefined);
   const [sendAlert, setSendAlert] = useState(true);
 
   const load = async () => {
@@ -42,6 +43,22 @@ export function DrawingsVaultScreen() {
 
   useEffect(() => { load(); }, []);
 
+  const fromEcr = async (d: ControlledDrawing) => {
+    try {
+      const blob = await (await fetchDrawing(d.id)).blob();
+      setFile({ name: d.fileName, file: new File([blob], d.fileName, { type: blob.type }) });
+      setDrgNo(d.drawingNumber);
+      setPartName(d.partName);
+      setRevNo(d.revisionNo === 'PROPOSED' ? '' : d.revisionNo);
+      setSummary(d.changeSummary || '');
+      setEcrId(d.ecrId);
+      setShowPublish(true);
+      showToast('Loaded into Publish form. Check the revision, then publish.', 'success');
+    } catch (e: any) {
+      showToast(e.message, 'error');
+    }
+  };
+
   const handlePublish = async () => {
     if (!drgNo.trim() || !partName.trim() || !file) return;
     try {
@@ -52,7 +69,9 @@ export function DrawingsVaultScreen() {
       form.append('changeSummary', summary);
       form.append('sendEngineeringAlert', String(sendAlert));
       form.append('file', Platform.OS === 'web' && file.file ? file.file : ({ uri: file.uri, name: file.name, type: file.mimeType || 'application/octet-stream' } as any));
+      if (ecrId) form.append('ecrId', String(ecrId));
       await qmsApi.publishDrawing(form);
+      setEcrId(undefined);
       setShowPublish(false);
       setDrgNo('');
       setPartName('');
@@ -101,7 +120,7 @@ export function DrawingsVaultScreen() {
             <TextInput value={partName} onChangeText={setPartName} placeholder="Part Name" className="flex-1 min-w-[160px] border border-slate-300 rounded-xl px-3 py-2 text-xs" />
             <TextInput value={revNo} onChangeText={setRevNo} placeholder="Revision (e.g. REV-06)" className="w-28 border border-slate-300 rounded-xl px-3 py-2 text-xs" />
           </View>
-          <Pressable onPress={async () => { const r = await DocumentPicker.getDocumentAsync({ type: '*/*' }); if (!r.canceled) setFile(r.assets[0]); }} className="border border-dashed border-slate-400 rounded-xl px-3 py-2">
+          <Pressable onPress={async () => { const r = await DocumentPicker.getDocumentAsync({ type: '*/*' }); if (!r.canceled) { setFile(r.assets[0]); setEcrId(undefined); } }} className="border border-dashed border-slate-400 rounded-xl px-3 py-2">
             <Text className="text-xs text-slate-700">{file ? file.name : 'Choose drawing (PDF, PNG, JPG, DXF)'}</Text>
           </Pressable>
           <TextInput value={summary} onChangeText={setSummary} placeholder="Revision column change reason..." className="border border-slate-300 rounded-xl px-3 py-2 text-xs" />
@@ -134,6 +153,11 @@ export function DrawingsVaultScreen() {
             <Pressable onPress={() => openDrawing(d.id, d.fileName).catch((e) => showToast(e.message, 'error'))} className="px-3 py-1.5 rounded-lg bg-slate-900">
               <Text className="text-white text-[11px] font-bold">View</Text>
             </Pressable>
+            {canViewObsolete && Platform.OS === 'web' && d.status === 'PROPOSED' && !/\.svg$/i.test(d.fileName) && (
+              <Pressable onPress={() => fromEcr(d)} className="px-3 py-1.5 rounded-lg bg-red-600">
+                <Text className="text-white text-[11px] font-bold">Publish this</Text>
+              </Pressable>
+            )}
             <StatusBadge status={d.status} />
           </View>
         </AnimatedCard>
