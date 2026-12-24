@@ -115,7 +115,13 @@ export async function generateEcrPdf(bundle: EcrDetailBundle): Promise<void> {
           .map(
             (c, i) => `
         <div class="cmp-card">
-          <div class="cmp-title">${esc(c.drawingNumber)} — ${esc(c.partName)}</div>
+          <div class="cmp-title">${esc(c.drawingNumber)} — ${esc(c.partName)} <span style="float:right;font-size:10px;color:${
+            c.validationStatus === 'ENGINEERING_VALIDATED' ? '#059669' : '#d97706'
+          };">${
+            c.validationStatus === 'ENGINEERING_VALIDATED'
+              ? `Validated & Locked${c.validatedBy ? ` (${esc(c.validatedBy)})` : ''}`
+              : 'Pending Engineering Validation'
+          }</span></div>
           <div class="cmp-grid">
             <div class="cmp-box">
               <div class="rev-pill">${esc(c.oldRevision)}</div>

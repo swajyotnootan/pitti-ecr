@@ -2223,6 +2223,8 @@ export function EcrDetailScreen({
               ecrId={r.id}
               drawingNumber={r.drawingNumber || ''}
               partName={r.partName}
+              changeDescription={r.changeDescription}
+              drawings={bundle.drawings || []}
               comparisons={bundle.comparisons}
               readOnly={readOnly}
               onRefresh={() => load(false)}

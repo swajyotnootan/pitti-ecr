@@ -287,6 +287,20 @@ export interface ControlledDrawing {
   uploadedAt: string;
 }
 
+export type HighlightKind = 'CHANGED' | 'ADDED' | 'REMOVED';
+
+export interface DrawingHighlightAnnotation {
+  id: string;
+  kind: HighlightKind;
+  /** Normalized [0..1] bounding box coordinates relative to drawing canvas */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label?: string;
+  source?: 'AUTO' | 'MANUAL';
+}
+
 export interface DrawingComparison {
   id: number;
   ecrId: number;
@@ -300,7 +314,12 @@ export interface DrawingComparison {
   oldRevisionImageUrl?: string;
   newRevisionImageUrl?: string;
   combinedComparisonImageUrl?: string;
+  annotationsJson?: string;
+  validationStatus?: 'PENDING_REVIEW' | 'ENGINEERING_VALIDATED' | string;
+  validatedBy?: string;
+  validatedAt?: string;
   createdBy: string;
+  createdAt?: string;
 }
 
 export interface EcrAttachment {
