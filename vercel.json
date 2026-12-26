@@ -1,10 +1,12 @@
 {
   "buildCommand": "expo export -p web",
   "outputDirectory": "dist",
-  "devCommand": "expo",
-  "cleanUrls": true,
   "framework": null,
   "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "http://qsutrarmsclm.hub.swajyot.co.in:8469/api/:path*"
+    },
     {
       "source": "/:path*",
       "destination": "/"
